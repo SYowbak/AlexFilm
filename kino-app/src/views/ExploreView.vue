@@ -480,60 +480,46 @@ function ensureImage(movie) {
   img.src = tmdbApi.getImageUrl(movie.poster_path, 'w185')
 }
 
-// Deterministic movie for grid cell (c, r) mapped outward in expanding spiral/rings from center (0, 0)
-// This guarantees that movies loaded first appear in the center under the user's view,
-// and as more pages load, they fill outwards towards the edges.
+// Deterministic movie for ANY grid cell (c, r) mapped outward in expanding
+// spiral/rings from center (0, 0). Works for infinite coordinates without wrapping.
 const cellMovieIndexMap = new Map()
 
 function getCellSpiralIndex(c, r) {
-  // Normalize cell coords to positive/negative offset from center
   const key = `${c},${r}`
   if (cellMovieIndexMap.has(key)) return cellMovieIndexMap.get(key)
 
-  // Distance from center cell (0, 0)
-  const dist = Math.hypot(c * 1.0, r * 1.35)
-  // Stable pseudo-angle to order cells within concentric rings
-  const angle = Math.atan2(r, c) + Math.PI
-  const sortKey = dist * 1000 + angle
-  cellMovieIndexMap.set(key, sortKey)
-  return sortKey
+  // Compute spiral index for (c, r) in an infinite square spiral.
+  // Ring k = max(|c|, |r|). Rings go 0, 1, 2, ...
+  // Ring k has side length 2k+1, perimeter 8k (except ring 0 = 1 cell).
+  const k = Math.max(Math.abs(c), Math.abs(r))
+  if (k === 0) {
+    cellMovieIndexMap.set(key, 0)
+    return 0
+  }
+  // Cells in all inner rings: 1 + 4*k*(k-1)  (sum of perimeters 8*i for i=1..k-1)
+  const inner = 1 + 4 * k * (k - 1)
+  // Position on the perimeter of ring k (0 .. 8*k-1), starting at (k, -k+1) going up
+  let pos
+  if (c === k && r > -k) {           // right side, going up
+    pos = r + k - 1
+  } else if (r === k && c < k) {     // top side, going left
+    pos = 2 * k - 1 + (k - 1 - c)
+  } else if (c === -k && r < k) {    // left side, going down
+    pos = 4 * k - 1 + (k - 1 - r)
+  } else {                           // bottom side (r === -k), going right
+    pos = 6 * k - 1 + (c + k - 1)
+  }
+  const idx = inner + pos
+  cellMovieIndexMap.set(key, idx)
+  return idx
 }
 
-// Precomputed sorted grid indices from center outwards
-let sortedSpiralCells = []
-function initSpiralOrder() {
-  const cells = []
-  const halfCols = Math.floor(GRID_COLS / 2)
-  const halfRows = Math.floor(GRID_ROWS / 2)
-  for (let r = -halfRows; r <= halfRows; r++) {
-    for (let c = -halfCols; c <= halfCols; c++) {
-      const dist = Math.hypot(c * 1.0, r * 1.35)
-      const angle = Math.atan2(r, c)
-      cells.push({ c, r, dist, angle })
-    }
-  }
-  // Sort from center outwards
-  cells.sort((a, b) => a.dist - b.dist)
-  
-  // Assign sequential index
-  const map = new Map()
-  cells.forEach((item, idx) => {
-    // Map negative/positive into modulo grid
-    const colMod = ((item.c % GRID_COLS) + GRID_COLS) % GRID_COLS
-    const rowMod = ((item.r % GRID_ROWS) + GRID_ROWS) % GRID_ROWS
-    map.set(`${colMod},${rowMod}`, idx)
-  })
-  sortedSpiralCells = map
-}
-initSpiralOrder()
+// No more precomputed finite grid; infinite spiral covers all (c,r)
 
 function getMovieForCell(c, r) {
   const count = movies.value.length
   if (!count) return null
-  const colMod = ((c % GRID_COLS) + GRID_COLS) % GRID_COLS
-  const rowMod = ((r % GRID_ROWS) + GRID_ROWS) % GRID_ROWS
-  const spiralIdx = sortedSpiralCells.get(`${colMod},${rowMod}`) ?? 0
-  const idx = spiralIdx % count
+  const idx = getCellSpiralIndex(c, r) % count
   return movies.value[idx]
 }
 
@@ -1157,7 +1143,7 @@ function handleResize() {
 }
 
 // Progressive streaming fetch from center outwards
-async function fetchMoviesPage(p, genreId, type) {
+async function fetchMoviesPage(p, genreId, type, signal) {
   // TMDB-ключ НЕ в клієнті: запит іде через локальний proxy, який додає
   // api_key на сервері. Інакше ключ потрапляє в бандл і його можна
   // скопіювати та витратити квоту.
@@ -1171,19 +1157,36 @@ async function fetchMoviesPage(p, genreId, type) {
   applyContentType(params, type)
   const url = `${getApiOrigin()}/api/tmdb/discover/movie?${params.toString()}`
   try {
-    const res = await fetch(url)
-    if (!res.ok) return []
+    const res = await fetch(url, { signal })
+    if (!res.ok) {
+      if (res.status === 429) {
+        await new Promise(r => setTimeout(r, 1500))
+        const retry = await fetch(url)
+        if (retry.ok) {
+          const data = await retry.json()
+          return (data.results || []).filter(m => m && m.poster_path)
+        }
+      }
+      return []
+    }
     const data = await res.json()
     return (data.results || []).filter(m => m && m.poster_path)
-  } catch {
+  } catch (e) {
+    if (e.name === 'AbortError') return []
     return []
   }
 }
 
 let loadToken = 0
+let loadAbortController = null
 
 async function loadMovies(offset = 1, genreId = selectedGenreId.value, type = contentType.value) {
   const token = ++loadToken
+  if (loadAbortController) {
+    try { loadAbortController.abort() } catch (e) {}
+  }
+  loadAbortController = new AbortController()
+  const signal = loadAbortController.signal
   const target = level.value.movies
   loading.value = true
   error.value = ''
@@ -1194,15 +1197,27 @@ async function loadMovies(offset = 1, genreId = selectedGenreId.value, type = co
 
   const seen = new Set()
   const unique = []
-  let page = offset
+  const requestedPages = new Set()
+  let page = Math.max(1, Math.floor(offset))
   let emptyPages = 0
 
   try {
+    if (token !== loadToken) return
     while (unique.length < target && emptyPages < 2) {
-      const batch = []
-      for (let i = 0; i < PAGES_PER_BATCH; i++) batch.push(page++)
-      const results = await Promise.all(batch.map(p => fetchMoviesPage(p, genreId, type)))
+      if (signal.aborted) return
       if (token !== loadToken) return
+      const batch = []
+      for (let i = 0; i < PAGES_PER_BATCH; i++) {
+        if (page > 500) break
+        if (requestedPages.has(page)) {
+          page++
+          continue
+        }
+        requestedPages.add(page)
+        batch.push(page++)
+      }
+      if (!batch.length) break
+      const results = await Promise.all(batch.map(p => fetchMoviesPage(p, genreId, type, signal)))
 
       let added = 0
       for (const list of results) {
@@ -1220,8 +1235,10 @@ async function loadMovies(offset = 1, genreId = selectedGenreId.value, type = co
         movies.value = unique.slice(0, target)
         loading.value = false
       }
+      // TMDB API supports max 500 pages; stop if we've reached it
+      if (page > 500) break
       if (!added || !results.some(r => r.length)) break
-      await new Promise(r => setTimeout(r, 40))
+      await new Promise(r => setTimeout(r, 300))
     }
 
     if (!movies.value.length) {
@@ -1232,7 +1249,10 @@ async function loadMovies(offset = 1, genreId = selectedGenreId.value, type = co
       error.value = 'Не вдалося завантажити фільми з TMDB.'
     }
   } finally {
-    if (token === loadToken) loading.value = false
+    if (token === loadToken) {
+      loading.value = false
+      loadAbortController = null
+    }
   }
 }
 
@@ -1324,6 +1344,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   cancelAnimationFrame(animId)
   if (resizeObserver) resizeObserver.disconnect()
+  if (loadAbortController) {
+    try { loadAbortController.abort() } catch (e) {}
+  }
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onKeyDown)
   }
