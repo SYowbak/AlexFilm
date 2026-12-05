@@ -139,7 +139,19 @@
       <div class="player-panel" :class="{ 'panel--visible': showControls, 'panel--paused': !isPlaying }">
         <div class="player-panel__body">
           <!-- Таймлайн з прогресом і буфером -->
-          <div class="player-panel__timeline" @click="onTimelineClick" @mousemove="onTimelineHover" @mouseleave="hoverTime = null">
+          <div
+            class="player-panel__timeline"
+            role="slider"
+            tabindex="0"
+            :aria-label="`Позиція відтворення: ${currentTimeFormatted}`"
+            :aria-valuemin="0"
+            :aria-valuemax="Math.round(duration)"
+            :aria-valuenow="Math.round(currentTime)"
+            :aria-valuetext="`${currentTimeFormatted} з ${formatTime(duration)}`"
+            @click="onTimelineClick"
+            @mousemove="onTimelineHover"
+            @mouseleave="hoverTime = null"
+          >
             <div class="player-panel__peding" :style="{ width: bufferPercent + '%' }"></div>
             <div class="player-panel__position" :style="{ width: progressPercent + '%' }">
               <div class="player-panel__thumb"></div>
@@ -159,14 +171,14 @@
           <div class="player-panel__line player-panel__line-two">
             <!-- Ліва частина: перемотка назад / вперед -->
             <div class="player-panel__left">
-              <button class="lampa-btn" @click="seekBy(-10)" title="Назад на 10 секунд">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <button type="button" class="lampa-btn" @click="seekBy(-10)" title="Назад на 10 секунд" aria-label="Назад на 10 секунд">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>
                 </svg>
                 <span>10с</span>
               </button>
-              <button class="lampa-btn" @click="seekBy(10)" title="Вперед на 10 секунд">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <button type="button" class="lampa-btn" @click="seekBy(10)" title="Вперед на 10 секунд" aria-label="Вперед на 10 секунд">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M13 17l5-5-5-5M6 17l5-5-5-5"/>
                 </svg>
                 <span>10с</span>
@@ -175,7 +187,16 @@
 
             <!-- Центр: Play / Pause кнопка -->
             <div class="player-panel__center">
-              <div class="player-panel__playpause" @click="togglePlay" :title="isPlaying ? 'Пауза' : 'Грати'">
+              <div
+                class="player-panel__playpause"
+                role="button"
+                tabindex="0"
+                :title="isPlaying ? 'Пауза' : 'Грати'"
+                :aria-label="isPlaying ? 'Пауза' : 'Грати'"
+                @click="togglePlay"
+                @keydown.enter.prevent="togglePlay"
+                @keydown.space.prevent="togglePlay"
+              >
                 <svg v-if="!isPlaying" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M8 5v14l11-7z" />
                 </svg>
@@ -190,7 +211,7 @@
               <!-- Вибір джерела -->
               <div class="player-panel__box-buttons">
                 <div class="lampa-dropdown-wrap">
-                  <button class="player-panel__source" @click.stop="toggleMenu('source')" title="Джерело відтворення">
+                  <button type="button" class="player-panel__source" @click.stop="toggleMenu('source')" title="Джерело відтворення" :aria-label="`Джерело відтворення: ${currentSourceLabel}`" :aria-expanded="openMenu === 'source'">
                     <span class="player-panel__source-text">{{ currentSourceLabel }}</span>
                     <svg class="player-panel__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                       <path d="M6 9l6 6 6-6" />
@@ -227,7 +248,7 @@
               <!-- Вибір якості -->
               <div class="player-panel__box-buttons" v-if="qualities.length > 1">
                 <div class="lampa-dropdown-wrap">
-                  <button class="player-panel__quality" @click.stop="toggleMenu('quality')" title="Якість відтворення">
+                  <button type="button" class="player-panel__quality" @click.stop="toggleMenu('quality')" title="Якість відтворення" :aria-label="`Якість відтворення: ${selectedQuality}`" :aria-expanded="openMenu === 'quality'">
                     {{ selectedQuality }}
                   </button>
                   <div v-if="openMenu === 'quality'" class="lampa-menu">
@@ -278,9 +299,63 @@
                 </div>
               </div>
 
+              <!-- Вибір озвучки: лише якщо маніфест має >1 аудіодоріжки -->
+              <div class="player-panel__box-buttons" v-if="audioTracks.length > 1">
+                <div class="lampa-dropdown-wrap">
+                  <button
+                    type="button"
+                    class="player-panel__quality player-panel__audio"
+                    @click.stop="toggleMenu('audio')"
+                    :title="`Озвучка: ${currentAudioLabel}`"
+                    :aria-label="`Озвучка: ${currentAudioLabel}`"
+                    :aria-expanded="openMenu === 'audio'"
+                  >
+                    <svg class="lampa-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <path d="M4 9v6h4l5 4V5L8 9H4z" />
+                      <path d="M17 9a4 4 0 0 1 0 6" />
+                    </svg>
+                    <span class="player-panel__source-text">{{ currentAudioLabel }}</span>
+                  </button>
+                  <div v-if="openMenu === 'audio'" class="lampa-menu">
+                    <button
+                      v-for="track in audioTracks"
+                      :key="track.id"
+                      type="button"
+                      class="lampa-menu__item"
+                      :class="{ active: selectedAudioTrack === track.id }"
+                      @click="setAudioTrack(track.id)"
+                    >{{ track.label }}</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Швидкість відтворення (нативний playbackRate) -->
+              <div class="player-panel__box-buttons">
+                <div class="lampa-dropdown-wrap">
+                  <button
+                    type="button"
+                    class="player-panel__quality player-panel__rate"
+                    @click.stop="toggleMenu('rate')"
+                    title="Швидкість відтворення"
+                    :aria-label="`Швидкість відтворення ${playbackRate}×`"
+                    :aria-expanded="openMenu === 'rate'"
+                  >{{ playbackRate }}×</button>
+                  <div v-if="openMenu === 'rate'" class="lampa-menu">
+                    <button
+                      v-for="rate in PLAYBACK_RATES"
+                      :key="rate"
+                      type="button"
+                      class="lampa-menu__item"
+                      :class="{ active: playbackRate === rate }"
+                      @click="setPlaybackRate(rate)"
+                    >{{ rate }}×</button>
+                  </div>
+                </div>
+              </div>
+
               <!-- Гучність -->
               <div class="player-panel__box-buttons lampa-volume-wrap">
-                <button class="lampa-btn-icon" @click="toggleMute" title="Гучність">
+                <button type="button" class="lampa-btn-icon" @click="toggleMute" title="Гучність" :aria-label="isMuted || volume === 0 ? 'Увімкнути звук' : 'Вимкнути звук'" :aria-pressed="isMuted || volume === 0">
                   <svg v-if="isMuted || volume === 0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                     <line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
@@ -307,7 +382,7 @@
 
               <!-- Картинка в картинці (PiP) -->
               <div class="player-panel__box-buttons" v-if="isPipSupported">
-                <button class="lampa-btn-icon" @click="togglePip" title="Картинка в картинці">
+                <button type="button" class="lampa-btn-icon" @click="togglePip" title="Картинка в картинці" aria-label="Картинка в картинці">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <rect x="2" y="4" width="20" height="16" rx="2"/>
                     <rect x="12" y="10" width="8" height="6" rx="1" fill="currentColor"/>
@@ -318,7 +393,7 @@
               <!-- Підказка гарячих клавіш та пульту -->
               <div class="player-panel__box-buttons">
                 <div class="lampa-dropdown-wrap">
-                  <button class="lampa-btn-icon" @click.stop="toggleMenu('hotkeys')" title="Керування клавішами та пультом">
+                  <button type="button" class="lampa-btn-icon" @click.stop="toggleMenu('hotkeys')" title="Керування клавішами та пультом" aria-label="Керування клавішами та пультом" :aria-expanded="openMenu === 'hotkeys'">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <rect x="2" y="5" width="20" height="14" rx="2" />
                       <line x1="6" y1="9" x2="6.01" y2="9"/>
@@ -339,6 +414,8 @@
                       <div class="lampa-hotkey-row"><kbd>F</kbd> <span>На весь екран</span></div>
                       <div class="lampa-hotkey-row"><kbd>M</kbd> <span>Звук увімк / вимк</span></div>
                       <div class="lampa-hotkey-row"><kbd>0–9</kbd> <span>Швидкий перехід 0–90%</span></div>
+                      <div class="lampa-hotkey-row"><kbd>[</kbd> / <kbd>]</kbd> <span>Швидкість −/+</span></div>
+                      <div class="lampa-hotkey-row"><kbd>Esc</kbd> <span>Закрити меню</span></div>
                     </div>
                   </div>
                 </div>
@@ -346,7 +423,7 @@
 
               <!-- Повний екран -->
               <div class="player-panel__box-buttons">
-                <button class="lampa-btn-icon" @click="toggleFullscreen" title="На весь екран">
+                <button type="button" class="lampa-btn-icon" @click="toggleFullscreen" title="На весь екран" :aria-label="isFullscreen ? 'Вийти з повного екрану' : 'На весь екран'">
                   <svg v-if="!isFullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
                   </svg>
@@ -367,7 +444,7 @@
 
       <!-- Перемикач джерел -->
       <div class="lampa-dropdown-wrap">
-        <button class="iframe-src-btn" @click.stop="toggleMenu('source')" title="Джерело відтворення">
+        <button type="button" class="iframe-src-btn" @click.stop="toggleMenu('source')" title="Джерело відтворення" :aria-label="`Джерело відтворення: ${currentSourceLabel}`" :aria-expanded="openMenu === 'source'">
           <span class="player-panel__source-text">{{ currentSourceLabel }}</span>
           <svg class="player-panel__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
             <path d="M6 9l6 6 6-6" />
@@ -401,7 +478,7 @@
       </div>
 
       <!-- Кнопка повного екрану -->
-      <button class="lampa-btn-icon" @click="toggleFullscreen" title="На весь екран">
+      <button type="button" class="lampa-btn-icon" @click="toggleFullscreen" title="На весь екран" :aria-label="isFullscreen ? 'Вийти з повного екрану' : 'На весь екран'">
         <svg v-if="!isFullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
         </svg>
@@ -451,6 +528,14 @@ import {
   isEmbedPlayerAlive,
 } from '../lib/embedFallback.js'
 import { getApiOrigin } from '../utils/config'
+import {
+  PLAYBACK_RATES,
+  normalizeStoredVolume,
+  shouldHandlePlayerKey,
+  clampSeek,
+  nextPlaybackRate,
+  normalizeAudioTracks,
+} from '../lib/playerControls.js'
 
 // hls.js — окремий async-чанк: сторінка фільму не завантажує ~500 КБ
 // плеєра, поки користувач не натиснув «Дивитися».
@@ -505,8 +590,24 @@ const bufferPercent = ref(0)
 const hoverTime     = ref(null)
 const hoverPercent  = ref(0)
 
-const volume        = ref(0.85)
-const isMuted       = ref(false)
+// Гучність і mute — уподобання користувача, а не стан медіа-сесії:
+// зберігаємо між фільмами та перезавантаженнями сторінки.
+const VOLUME_KEY = 'alexfilm_player_volume'
+const MUTED_KEY  = 'alexfilm_player_muted'
+const readStoredVolume = () => {
+  try { return normalizeStoredVolume(localStorage.getItem(VOLUME_KEY)) } catch (_) { return 0.85 }
+}
+const readStoredMuted = () => {
+  try { return localStorage.getItem(MUTED_KEY) === '1' } catch (_) { return false }
+}
+const volume  = ref(readStoredVolume())
+const isMuted = ref(readStoredMuted())
+watch([volume, isMuted], ([v, m]) => {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(v))
+    localStorage.setItem(MUTED_KEY, m ? '1' : '0')
+  } catch (_) {}
+})
 
 const selectedQuality = ref('Auto')
 // Рівні ABR з'являються лише після MANIFEST_PARSED. До того (і в
@@ -519,6 +620,14 @@ const qualities       = ref(['Auto'])
 // Якщо джерело доріжок не має — меню чесно це показує.
 const subtitleTracks   = ref([])
 const selectedSubtitle = ref(-1)
+
+// Озвучка: доріжки з master-маніфеста (#EXT-X-MEDIA:TYPE=AUDIO).
+// hls.js задає поточну доріжку за індексом, тому -1 = типова (auto).
+const audioTracks        = ref([])
+const selectedAudioTrack = ref(-1)
+
+// Швидкість відтворення — нативний video.playbackRate, зберігається між джерелами.
+const playbackRate = ref(1)
 
 // OSD (On-Screen Display) індикатори дій
 const osdMessage = ref('')
@@ -560,6 +669,8 @@ let touchFeedbackTimer = null
 
 const onContainerTouchEnd = (e) => {
   if (e.target.closest('button, input, .player-panel, .player-info, .lampa-menu, .lampa-resume-banner, .lampa-center-start')) return
+  // В iframe-режимі жести має обробляти вкладений плеєр, не ми.
+  if (!isHlsMode.value) { onActivity(); return }
   const touch = e.changedTouches?.[0]
   if (!touch || !containerRef.value) return
 
@@ -596,8 +707,11 @@ const onContainerTouchEnd = (e) => {
 const showResumePrompt = ref(false)
 const resumeTime = ref(0)
 
+let resumeTimer = null
+
 const checkResume = () => {
   if (!props.tmdbId) return
+  clearTimeout(resumeTimer)
   try {
     const saved = localStorage.getItem(`alexfilm_resume_${props.tmdbId}`)
     if (saved) {
@@ -605,7 +719,7 @@ const checkResume = () => {
       if (t > 20) {
         resumeTime.value = t
         showResumePrompt.value = true
-        setTimeout(() => {
+        resumeTimer = setTimeout(() => {
           showResumePrompt.value = false
         }, 12000)
       }
@@ -614,18 +728,32 @@ const checkResume = () => {
 }
 
 const resumePlayback = () => {
-  if (videoRef.value && resumeTime.value > 0) {
-    videoRef.value.currentTime = resumeTime.value
-    showOsd('⏱', `Продовжено з ${formatTime(resumeTime.value)}`)
-    if (videoRef.value.paused) {
-      videoRef.value.play().catch(() => {})
+  const video = videoRef.value
+  const t = resumeTime.value
+  if (video && t > 0) {
+    // Банер можна натиснути ще до loadedmetadata — тоді currentTime
+    // просто проігнорується, і фільм почнеться з початку.
+    if (video.readyState >= 1 && Number.isFinite(video.duration) && video.duration > 0) {
+      try { video.currentTime = Math.min(t, Math.max(0, video.duration - 5)) } catch (_) {}
+    } else {
+      pendingSeekTime = t
+    }
+    showOsd('⏱', `Продовжено з ${formatTime(t)}`)
+    if (video.paused && isHlsMode.value) {
+      video.play().catch(err => {
+        if (!handleAutoplayBlocked(err, loadGeneration)) {
+          console.warn('[Player] Resume play error:', sanitizeLog(err?.message || err))
+        }
+      })
     }
   }
   showResumePrompt.value = false
+  clearTimeout(resumeTimer)
 }
 
 const dismissResumePrompt = () => {
   showResumePrompt.value = false
+  clearTimeout(resumeTimer)
 }
 
 // Якщо Samsung перестворив вкладку (повний екран → поворот екрана),
@@ -638,7 +766,10 @@ let liveSessionSavedAt = 0
 let pendingSeekTime = 0
 
 const saveLiveSession = (force = false) => {
-  if (!props.tmdbId || !hasStarted.value || !isPlaying.value || !currentTime.value) return
+  if (!props.tmdbId || !hasStarted.value || !currentTime.value) return
+  // pagehide (force) мусить зберегти позицію й на паузі: Samsung може
+  // перестворити вкладку, коли фільм просто стоїть на паузі.
+  if (!force && !isPlaying.value) return
   if (!force && Date.now() - liveSessionSavedAt < 3000) return
   liveSessionSavedAt = Date.now()
   try {
@@ -890,7 +1021,9 @@ const UA_RELAYS = [
   'https://apx.lme.isroot.in/destination/',
   'https://api.allorigins.win/raw?url=',
 ]
-const UA_EMBED_HOST_RE = /^https?:\/\/(?:[\w-]+\.)?(zetvideo\.net|ashdi\.vip|hdvb\.ua|hdvbua\.com)\//i
+// Хости мають збігатися з ALLOWED_UA_FRAME_HOSTS (і серверним
+// ALLOWED_EMBED_HOSTS): знаходити embed, який ми все одно відхилимо, — марно.
+const UA_EMBED_HOST_RE = /^https?:\/\/(?:[\w-]+\.)?(zetvideo\.net|ashdi\.vip|hdvbua\.pro)\//i
 const uaEmbedUrl = ref('')
 const uaSearching = ref(false)
 
@@ -1018,9 +1151,11 @@ const removeIframe = () => {
 
 const destroyHls = () => {
   clearStreamWatchdog()
-  // Стан субтитрів належить медіа-сесії: новий потік — новий список доріжок.
+  // Стан доріжок належить медіа-сесії: новий потік — нові списки.
   subtitleTracks.value = []
   selectedSubtitle.value = -1
+  audioTracks.value = []
+  selectedAudioTrack.value = -1
   // Вимикаємо HLS-режим ПЕРЕД очищенням <video>: removeAttribute('src') +
   // load() може викликати @error, і без цього прапорця ми сприйняли б
   // власну teardown-подію як поломку потоку та пішли б у відкат.
@@ -1476,8 +1611,9 @@ const playHlsStream = async (m3u8Url) => {
           })
           selectedQuality.value = 'Auto'
 
-          // Субтитрові доріжки з'являються разом із маніфестом.
+          // Доріжки субтитрів й озвучки з'являються разом із маніфестом.
           refreshSubtitleTracks(instance)
+          refreshAudioTracks(instance)
         }
 
         videoRef.value.play().catch(err => {
@@ -1490,10 +1626,20 @@ const playHlsStream = async (m3u8Url) => {
         })
       })
 
-      // Доріжки можуть підвантажитися пізніше за маніфест — оновлюємо список.
+      // Доріжки можуть підвантажитися пізніше за маніфест — оновлюємо списки.
       instance.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
         if (hlsInstance !== instance || generation !== loadGeneration) return
         refreshSubtitleTracks(instance)
+      })
+      instance.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+        if (hlsInstance !== instance || generation !== loadGeneration) return
+        refreshAudioTracks(instance)
+      })
+      // Фактичне перемикання доріжки: data.id — індекс у поточній групі,
+      // тобто той самий id, що ми використовуємо в меню.
+      instance.on(Hls.Events.AUDIO_TRACK_SWITCHED, (event, data) => {
+        if (hlsInstance !== instance || generation !== loadGeneration) return
+        selectedAudioTrack.value = Number.isInteger(data?.id) ? data.id : -1
       })
 
       instance.on(Hls.Events.ERROR, (event, data) => {
@@ -1585,6 +1731,14 @@ const loadSource = async (srcId) => {
   pendingUserPlay.value = false
   qualities.value = ['Auto']
   selectedQuality.value = 'Auto'
+  openMenu.value = null
+  // Нова медіа-сесія — новий таймлайн. Без скиду старий прогрес
+  // миготить на новому джерелі до першого timeupdate.
+  currentTime.value = 0
+  duration.value = 0
+  bufferPercent.value = 0
+  hoverTime.value = null
+  lastSavedSec = 0
   await nextTick()
   if (generation !== loadGeneration) return
 
@@ -1710,6 +1864,11 @@ const retryUaSearch = async () => {
   if (!lastUaData.value && !uaEmbedUrl.value) {
     tryClientUaDiscovery()
   }
+  // Якщо UA-джерело вже запущене, перезапускаємо його зі свіжим
+  // результатом — інакше кнопка «Повторити» лише міняє напис у меню.
+  if (hasStarted.value && currentSource.value === 'ua_stream' && lastUaData.value) {
+    loadSource('ua_stream')
+  }
 }
 
 const startPlayback = () => {
@@ -1720,7 +1879,9 @@ const startPlayback = () => {
 // ── Playback Controls ───────────────────────────────────────────
 const togglePlay = () => {
   const video = videoRef.value
-  if (!video) return
+  // В iframe-режимі керує вкладений плеєр; наш <video> не має джерела.
+  if (!video || !isHlsMode.value) return
+  onActivity()
   if (video.paused) {
     showOsd('▶', 'Відтворення')
     // play() викликається СИНХРОННО в обробнику кліку — інакше браузер
@@ -1743,8 +1904,12 @@ const togglePlay = () => {
 }
 
 const seekBy = (seconds) => {
-  if (!videoRef.value) return
-  videoRef.value.currentTime = Math.max(0, Math.min(duration.value, videoRef.value.currentTime + seconds))
+  const video = videoRef.value
+  if (!video || !isHlsMode.value) return
+  const target = clampSeek(video.currentTime, seconds, duration.value)
+  // Не показуємо OSD, якщо перемотка нікуди не зсунула (кінець/початок).
+  if (Math.abs(target - video.currentTime) < 0.01) return
+  video.currentTime = target
   showOsd(seconds > 0 ? '⏩' : '⏪', `${seconds > 0 ? '+' : ''}${seconds}с`)
   onActivity()
 }
@@ -1807,9 +1972,11 @@ const onLoadedMetadata = (event) => {
       currentTime.value = t
     }
   }
-  // Застосовуємо вибрані налаштування гучності одразу з появою метаданих
+  // Застосовуємо вибрані налаштування одразу з появою метаданих:
+  // новий <video> не успадковує гучність і швидкість від попереднього.
   videoRef.value.volume = volume.value
   videoRef.value.muted = isMuted.value
+  videoRef.value.playbackRate = playbackRate.value
 }
 
 const onEnded = (event) => {
@@ -1848,21 +2015,25 @@ const toggleMute = () => {
 
 // ── Керування клавіатурою та пультом Smart TV ───────────────────
 const handlePlayerKeyDown = (e) => {
-  if (!hasStarted.value) return
-  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return
+  // Уся фільтрація (режими, модифікатори, сфокусовані кнопки, відкрите меню)
+  // винесена в чисту функцію — див. lib/playerControls.js + тести.
+  if (!shouldHandlePlayerKey(e, {
+    hasStarted: hasStarted.value,
+    isHlsMode: isHlsMode.value,
+    menuOpen: openMenu.value !== null,
+  })) return
 
-  let handled = false
   const key = e.key
+  let handled = true
 
-  if (key === ' ' || key === 'k' || key === 'K' || key === 'MediaPlayPause') {
+  if (key === 'Escape') {
+    openMenu.value = null
+  } else if (key === ' ' || key === 'k' || key === 'K' || key === 'MediaPlayPause') {
     togglePlay()
-    handled = true
   } else if (key === 'ArrowLeft' || key === 'j' || key === 'J' || key === 'MediaRewind') {
     seekBy(-10)
-    handled = true
   } else if (key === 'ArrowRight' || key === 'l' || key === 'L' || key === 'MediaFastForward') {
     seekBy(10)
-    handled = true
   } else if (key === 'ArrowUp') {
     volume.value = Math.min(1, Math.round((volume.value + 0.05) * 100) / 100)
     if (videoRef.value) {
@@ -1872,7 +2043,6 @@ const handlePlayerKeyDown = (e) => {
     }
     showOsd('🔊', `Гучність ${Math.round(volume.value * 100)}%`)
     onActivity()
-    handled = true
   } else if (key === 'ArrowDown') {
     volume.value = Math.max(0, Math.round((volume.value - 0.05) * 100) / 100)
     if (videoRef.value) {
@@ -1880,26 +2050,23 @@ const handlePlayerKeyDown = (e) => {
     }
     showOsd(volume.value === 0 ? '🔇' : '🔉', `Гучність ${Math.round(volume.value * 100)}%`)
     onActivity()
-    handled = true
   } else if (key === 'f' || key === 'F') {
     toggleFullscreen()
-    handled = true
   } else if (key === 'm' || key === 'M') {
     toggleMute()
-    handled = true
-  } else if (/^[0-9]$/.test(key) && duration.value > 0 && isHlsMode.value) {
-    const fraction = Number(key) * 0.1
+  } else if (key === '[' || key === ']') {
+    changePlaybackRate(key === ']' ? 1 : -1)
+  } else if (/^[0-9]$/.test(key) && duration.value > 0) {
     if (videoRef.value) {
-      videoRef.value.currentTime = fraction * duration.value
+      videoRef.value.currentTime = (Number(key) * 0.1) * duration.value
       showOsd('⏱', `${Number(key) * 10}%`)
       onActivity()
-      handled = true
     }
+  } else {
+    handled = false
   }
 
-  if (handled) {
-    e.preventDefault()
-  }
+  if (handled) e.preventDefault()
 }
 
 // ── Субтитри ─────────────────────────────────────────────────────
@@ -1925,6 +2092,53 @@ const setSubtitle = (idx) => {
   // вимкнений трек без display=false лишав би порожній оверлей.
   instance.subtitleDisplay = idx !== -1
   instance.subtitleTrack = idx
+}
+
+// ── Озвучка ───────────────────────────────────────────────────────
+// Доріжки беруться з master-маніфеста (#EXT-X-MEDIA:TYPE=AUDIO).
+// hls.js приймає ІНДЕКС в audioTracks (не track.id), тому id = i.
+const refreshAudioTracks = (instance) => {
+  if (!instance) return
+  const tracks = normalizeAudioTracks(instance.audioTracks)
+  audioTracks.value = tracks
+  // AUDIO_TRACKS_UPDATED приходить ДО застосування вибраної доріжки,
+  // тож читати audioTrack тут — значить тимчасово збити підсвітку меню.
+  // Зберігаємо валідний вибір; синхронізуємо з фактичним станом нижче
+  // через AUDIO_TRACK_SWITCHED.
+  const prev = selectedAudioTrack.value
+  selectedAudioTrack.value = prev >= 0 && prev < tracks.length ? prev : -1
+}
+
+const currentAudioLabel = computed(() => {
+  if (selectedAudioTrack.value >= 0) {
+    const track = audioTracks.value.find(t => t.id === selectedAudioTrack.value)
+    if (track) return track.label
+  }
+  return audioTracks.value[0]?.label || 'Озвучка'
+})
+
+const setAudioTrack = (idx) => {
+  openMenu.value = null
+  if (!hlsInstance || idx < 0 || idx >= audioTracks.value.length) return
+  hlsInstance.audioTrack = idx
+  selectedAudioTrack.value = idx
+  showOsd('🔊', `Озвучка: ${audioTracks.value[idx]?.label || ''}`)
+  onActivity()
+}
+
+// ── Швидкість відтворення ─────────────────────────────────────────
+const setPlaybackRate = (rate) => {
+  const value = Number(rate)
+  if (!PLAYBACK_RATES.includes(value)) return
+  playbackRate.value = value
+  if (videoRef.value) videoRef.value.playbackRate = value
+  openMenu.value = null
+  showOsd('⏩', `Швидкість ${value}×`)
+  onActivity()
+}
+
+const changePlaybackRate = (direction) => {
+  setPlaybackRate(nextPlaybackRate(playbackRate.value, direction))
 }
 
 const setQuality = (q) => {
@@ -2106,8 +2320,14 @@ watch(
     isBuffering.value = false
     isHlsMode.value   = false
     pendingUserPlay.value = false
+    showResumePrompt.value = false
+    clearTimeout(resumeTimer)
+    pendingSeekTime = 0
     currentTime.value = 0
     duration.value    = 0
+    bufferPercent.value = 0
+    hoverTime.value = null
+    playbackRate.value = 1
     lastUaData.value  = null
     releaseQuality.value = ''
     uaChecked.value   = false
@@ -2167,6 +2387,7 @@ onBeforeUnmount(() => {
   clearTimeout(hideTimer)
   clearTimeout(osdTimer)
   clearTimeout(touchFeedbackTimer)
+  clearTimeout(resumeTimer)
   clearStreamWatchdog()
   clearRetryTimer()
   clearFallbackTimer()
@@ -2597,11 +2818,19 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.15);
 }
 
-/* Кнопка субтитрів (CC): компактний бейдж у стилі якості. */
-.player-panel__subs {
+/* Компактні бейджі: субтитри (CC), озвучка, швидкість. */
+.player-panel__subs,
+.player-panel__audio,
+.player-panel__rate {
   font-size: 0.72rem;
   padding: 0.35rem 0.6rem;
   border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.player-panel__audio {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 160px;
 }
 
 /* Стан «доріжок немає» в меню субтитрів — інформаційний, не кнопка. */
@@ -2879,6 +3108,7 @@ onBeforeUnmount(() => {
 /* Видимий фокус для всіх інтерактивних елементів плеєра. */
 .player-panel__quality:focus-visible,
 .player-panel__source:focus-visible,
+.player-panel__timeline:focus-visible,
 .player-panel__playpause:focus-visible,
 .lampa-btn:focus-visible,
 .lampa-btn-icon:focus-visible,
