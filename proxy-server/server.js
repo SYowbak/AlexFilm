@@ -446,6 +446,22 @@ function buildHlsProxyUrl(upstreamUrl, customOrigin) {
 }
 
 /**
+ * Перетворює внутрішній запис джерела у безпечну для браузера відповідь.
+ *
+ * Клієнт отримує ТІЛЬКИ підписаний same-origin /api/hls URL: сирий
+ * upstream-URL і службове поле uaPreferred лишаються на сервері.
+ * Якщо upstream-URL не пройшов allow-list, джерело взагалі не потрапляє
+ * у відповідь (null), а не «протікає» як прямий URL.
+ */
+function buildClientSource(src, origin) {
+  if (!src || typeof src !== 'object') return null
+  const hlsUrl = buildHlsProxyUrl(src.upstreamUrl, origin)
+  if (!hlsUrl) return null
+  const { upstreamUrl, uaPreferred, ...clientSrc } = src
+  return { ...clientSrc, hlsUrl }
+}
+
+/**
  * Розв'язування відносного HLS-URI та fail-closed перевірка хоста.
  * Кожен ресурс (варіант, сегмент, ключ шифрування, subtitle) проходить
  * ту саму allow-list, що й сам потік — інакше relay перетворився б на
@@ -1817,55 +1833,89 @@ app.get('/api/stream/resolve', async (req, res) => {
   const title = String(req.query.title || '').slice(0, MAX_TITLE_LEN)
   const orig = String(req.query.orig || '').slice(0, MAX_TITLE_LEN)
   const year = parseYear(String(req.query.year || ''))
+  const season = typeof req.query.season === 'string' ? req.query.season : ''
+  const episode = typeof req.query.episode === 'string' ? req.query.episode : ''
   const reqOrigin = getReqOrigin(req)
+
+  // Ті самі три захисти, що й у /api/stream/ua: кеш (не витрачає бюджет),
+  // спільний rate-limit на клієнта та спільний in-flight cap. Без них
+  // /resolve був би лазівкою для необмеженого пошуку по трьох майданчиках
+  // і блокування нашого IP (див. коментар про захист вище).
+  const cacheKey = JSON.stringify(['resolve', tmdbId, type, title, orig, year || 0, season, episode])
+  const cached = streamCache.get(cacheKey)
+  if (cached) {
+    if (cached.expiresAt > Date.now()) return res.json(cached.data)
+    streamCache.delete(cacheKey)
+  }
+
+  const rl = rateLimitHit(req)
+  if (!rl.allowed) {
+    res.set('Retry-After', String(rl.retryAfter))
+    console.warn(`[Rate Limit] Відхилено resolve для ${clientKey(req)} — перевищено ${RATE_LIMIT_MAX}/хв`)
+    return res.status(429).json({ error: 'Забагато запитів пошуку. Спробуйте за хвилину.' })
+  }
+  if (inflightSearches >= MAX_INFLIGHT_SEARCHES) {
+    console.warn('[Rate Limit] Відхилено resolve — досягнуто ліміту одночасних пошуків')
+    return res.status(429).json({ error: 'Забагато одночасних пошуків. Спробуйте за мить.' })
+  }
+  inflightSearches++
+
   const sources = []
   const controller = new AbortController()
-  res.on('close', () => { if (!res.writableEnded) controller.abort() })
-
-  if (title || orig) {
-    try {
-      const ua = await runUaSearch({ title, orig, year: year || 0, type, signal: controller.signal, origin: reqOrigin })
-      if (ua?.hlsUrl) {
-        const hlsUrl = buildHlsProxyUrl(ua.hlsUrl, reqOrigin)
-        if (hlsUrl) sources.push({
-          id: 'ua_stream', label: ua.sourceName || 'Український дубляж', hlsUrl,
-          quality: ua.qualityBadge || ua.quality || '',
-          audioTracks: [ua.language || 'Українська'], provider: ua.sourceName || 'UA',
-        })
-      }
-    } catch (err) {
-      if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      try { controller.abort() } catch (e) {}
     }
-  }
+  })
 
-  if (CORE_ORIGIN && !controller.signal.aborted) {
-    const api = coreApiUrl(CORE_ORIGIN, tmdbId, type, req.query.season, req.query.episode)
-    const coreController = new AbortController()
-    const coreTimeout = setTimeout(() => coreController.abort(), 20000)
-    controller.signal.addEventListener('abort', () => coreController.abort(), { once: true })
-    try {
-      const response = await fetch(api, { signal: coreController.signal, headers: { Accept: 'application/json' } })
-      if (response.ok) {
-        const payload = await response.json()
-        for (const src of normalizeCoreSources(payload, CORE_ORIGIN)) {
-          const hlsUrl = buildHlsProxyUrl(src.upstreamUrl, reqOrigin)
-          // Віддаємо клієнту лише підписаний relay-URL: сирий upstream-URL
-          // і службовий uaPreferred — внутрішні поля Task 1, не частина
-          // контракту /api/stream/resolve.
-          if (hlsUrl) {
-            const { upstreamUrl, uaPreferred, ...clientSrc } = src
-            sources.push({ ...clientSrc, hlsUrl })
+  try {
+    if (title || orig) {
+      try {
+        const ua = await runUaSearch({ title, orig, year: year || 0, type, signal: controller.signal, origin: reqOrigin })
+        if (ua?.hlsUrl) {
+          const src = buildClientSource({
+            id: 'ua_stream',
+            label: ua.sourceName || 'Український дубляж',
+            upstreamUrl: ua.hlsUrl,
+            quality: ua.qualityBadge || ua.quality || '',
+            audioTracks: [ua.language || 'Українська'],
+            provider: ua.sourceName || 'UA',
+          }, reqOrigin)
+          if (src) sources.push(src)
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
+      }
+    }
+
+    if (CORE_ORIGIN && !controller.signal.aborted) {
+      const api = coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode)
+      const coreController = new AbortController()
+      const coreTimeout = setTimeout(() => coreController.abort(), 20000)
+      controller.signal.addEventListener('abort', () => coreController.abort(), { once: true })
+      try {
+        const response = await fetch(api, { signal: coreController.signal, headers: { Accept: 'application/json' } })
+        if (response.ok) {
+          const payload = await response.json()
+          for (const src of normalizeCoreSources(payload, CORE_ORIGIN)) {
+            const clientSrc = buildClientSource(src, reqOrigin)
+            if (clientSrc) sources.push(clientSrc)
           }
         }
+      } catch (err) {
+        console.warn('[Resolve] uafilms-core недоступний:', sanitizeLog(err?.message || err))
+      } finally {
+        clearTimeout(coreTimeout)
       }
-    } catch (err) {
-      console.warn('[Resolve] uafilms-core недоступний:', sanitizeLog(err?.message || err))
-    } finally {
-      clearTimeout(coreTimeout)
     }
-  }
 
-  return res.json({ success: sources.length > 0, sources })
+    const data = { success: sources.length > 0, sources }
+    // Скасований клієнт не має отруювати кеш частковим результатом.
+    if (!controller.signal.aborted) setCache(cacheKey, data)
+    return res.json(data)
+  } finally {
+    inflightSearches--
+  }
 })
 
 // ───────────────────────────────────────────────
@@ -2396,6 +2446,7 @@ module.exports = {
   hostAllowed,
   extractHlsUrl,
   buildHlsProxyUrl,
+  buildClientSource,
   rewriteHlsManifest,
   signHlsTarget,
   verifyHlsTargetSignature,
