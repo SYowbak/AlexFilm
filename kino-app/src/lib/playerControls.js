@@ -128,3 +128,33 @@ export function normalizeAudioTracks(tracks) {
     }
   })
 }
+
+/**
+ * Джерела з GET /api/stream/resolve: лише підписані relay-URL /api/hls.
+ * Сирі upstream-URL у браузер не потрапляють — їх відсікає ще сервер.
+ *
+ * buildHlsProxyUrl() на сервері додає origin, тож реальна відповідь містить
+ * АБСОЛЮТНИЙ same-origin URL. Відносна форма '/api/hls?...' теж підтримується.
+ * Перевірку origins/підпису/allow-list остаточно робить isAllowedHlsUrl у плеєрі.
+ */
+export function normalizeResolvedSources(payload) {
+  if (!payload || !Array.isArray(payload.sources)) return []
+  return payload.sources.filter(s => {
+    if (!s || typeof s.id !== 'string' || typeof s.label !== 'string' || typeof s.hlsUrl !== 'string') return false
+    if (s.hlsUrl.startsWith('/api/hls?')) return true
+    try {
+      const url = new URL(s.hlsUrl)
+      return url.pathname === '/api/hls'
+        && !!url.searchParams.get('url')
+        && !!url.searchParams.get('sig')
+    } catch (_) {
+      return false
+    }
+  }).map(s => ({
+    id: s.id,
+    label: s.label,
+    hlsUrl: s.hlsUrl,
+    quality: typeof s.quality === 'string' ? s.quality : '',
+    audioTracks: Array.isArray(s.audioTracks) ? s.audioTracks : [],
+  }))
+}
