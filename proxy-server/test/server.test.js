@@ -692,3 +692,18 @@ test('sanitizeLog прибирає керуючі символи (log forging)',
   assert.equal(sanitizeLog('a[31mred'), 'a [31mred')
   assert.ok(sanitizeLog('x'.repeat(500)).length <= 120)
 })
+
+// ─── GET /api/stream/resolve ───────────────────────────────────────
+test('GET /api/stream/resolve без tmdbId повертає 400', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  const res = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?type=movie`)
+  assert.equal(res.status, 400)
+})
+
+test('GET /api/stream/resolve не звертається до core без UAFILMS_CORE_ORIGIN', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  const res = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?tmdbId=603&type=movie&title=X&year=1999`)
+  const body = await res.json()
+  assert.equal(res.status, 200)
+  assert.ok(Array.isArray(body.sources))
+})
