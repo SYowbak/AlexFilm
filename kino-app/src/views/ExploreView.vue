@@ -452,7 +452,6 @@ const closeDetails = () => {
 
 const pendingImages = new Set()
 const imageOrder = []
-const visibleIds = new Set()
 
 function ensureImage(movie) {
   if (!movie || !movie.poster_path) return
@@ -464,62 +463,69 @@ function ensureImage(movie) {
     pendingImages.delete(movie.id)
     imageMap.set(movie.id, img)
     imageOrder.push(movie.id)
-    // Не викидаємо постери, які зараз видно на екрані — інакше вони
-    // перезавантажуються щоразу при поверненні в кадр і «блимають».
-    let guard = imageOrder.length
-    while (imageOrder.length > level.value.cache && guard-- > 0) {
-      const oldest = imageOrder.shift()
-      if (visibleIds.has(oldest)) {
-        imageOrder.push(oldest)
-        continue
-      }
-      imageMap.delete(oldest)
+    while (imageOrder.length > level.value.cache) {
+      imageMap.delete(imageOrder.shift())
     }
   }
   img.onerror = () => pendingImages.delete(movie.id)
   img.src = tmdbApi.getImageUrl(movie.poster_path, 'w185')
 }
 
-// Deterministic movie for ANY grid cell (c, r) mapped outward in expanding
-// spiral/rings from center (0, 0). Works for infinite coordinates without wrapping.
+// Deterministic movie for grid cell (c, r) mapped outward in expanding
+// spiral/rings from center (0, 0). This guarantees that movies loaded first
+// appear in the center under the user's view, and as more pages load, they
+// fill outwards towards the edges.
 const cellMovieIndexMap = new Map()
 
 function getCellSpiralIndex(c, r) {
+  // Normalize cell coords to positive/negative offset from center
   const key = `${c},${r}`
   if (cellMovieIndexMap.has(key)) return cellMovieIndexMap.get(key)
 
-  // Compute spiral index for (c, r) in an infinite square spiral.
-  // Ring k = max(|c|, |r|). Rings go 0, 1, 2, ...
-  // Ring k has side length 2k+1, perimeter 8k (except ring 0 = 1 cell).
-  const k = Math.max(Math.abs(c), Math.abs(r))
-  if (k === 0) {
-    cellMovieIndexMap.set(key, 0)
-    return 0
-  }
-  // Cells in all inner rings: 1 + 4*k*(k-1)  (sum of perimeters 8*i for i=1..k-1)
-  const inner = 1 + 4 * k * (k - 1)
-  // Position on the perimeter of ring k (0 .. 8*k-1), starting at (k, -k+1) going up
-  let pos
-  if (c === k && r > -k) {           // right side, going up
-    pos = r + k - 1
-  } else if (r === k && c < k) {     // top side, going left
-    pos = 2 * k - 1 + (k - 1 - c)
-  } else if (c === -k && r < k) {    // left side, going down
-    pos = 4 * k - 1 + (k - 1 - r)
-  } else {                           // bottom side (r === -k), going right
-    pos = 6 * k - 1 + (c + k - 1)
-  }
-  const idx = inner + pos
-  cellMovieIndexMap.set(key, idx)
-  return idx
+  // Distance from center cell (0, 0)
+  const dist = Math.hypot(c * 1.0, r * 1.35)
+  // Stable pseudo-angle to order cells within concentric rings
+  const angle = Math.atan2(r, c) + Math.PI
+  const sortKey = dist * 1000 + angle
+  cellMovieIndexMap.set(key, sortKey)
+  return sortKey
 }
 
-// No more precomputed finite grid; infinite spiral covers all (c,r)
+// Precomputed sorted grid indices from center outwards
+let sortedSpiralCells = []
+function initSpiralOrder() {
+  const cells = []
+  const halfCols = Math.floor(GRID_COLS / 2)
+  const halfRows = Math.floor(GRID_ROWS / 2)
+  for (let r = -halfRows; r <= halfRows; r++) {
+    for (let c = -halfCols; c <= halfCols; c++) {
+      const dist = Math.hypot(c * 1.0, r * 1.35)
+      const angle = Math.atan2(r, c)
+      cells.push({ c, r, dist, angle })
+    }
+  }
+  // Sort from center outwards
+  cells.sort((a, b) => a.dist - b.dist)
+
+  // Assign sequential index
+  const map = new Map()
+  cells.forEach((item, idx) => {
+    // Map negative/positive into modulo grid
+    const colMod = ((item.c % GRID_COLS) + GRID_COLS) % GRID_COLS
+    const rowMod = ((item.r % GRID_ROWS) + GRID_ROWS) % GRID_ROWS
+    map.set(`${colMod},${rowMod}`, idx)
+  })
+  sortedSpiralCells = map
+}
+initSpiralOrder()
 
 function getMovieForCell(c, r) {
   const count = movies.value.length
   if (!count) return null
-  const idx = getCellSpiralIndex(c, r) % count
+  const colMod = ((c % GRID_COLS) + GRID_COLS) % GRID_COLS
+  const rowMod = ((r % GRID_ROWS) + GRID_ROWS) % GRID_ROWS
+  const spiralIdx = sortedSpiralCells.get(`${colMod},${rowMod}`) ?? 0
+  const idx = spiralIdx % count
   return movies.value[idx]
 }
 
@@ -662,7 +668,6 @@ function render(timestamp = 0) {
 
   renderedCards = []
   let bestHover = null
-  visibleIds.clear()
 
   for (let r = minR; r <= maxR; r++) {
     const stagger = (Math.abs(r) % 2) * (stepX * 0.5)
@@ -758,7 +763,6 @@ function render(timestamp = 0) {
   for (let i = 0; i < renderedCards.length; i++) {
     const card = renderedCards[i]
     ensureImage(card.movie)
-    visibleIds.add(card.movie.id)
     const isHovered =
       hoveredCell.value?.c === card.c &&
       hoveredCell.value?.r === card.r
@@ -1158,17 +1162,7 @@ async function fetchMoviesPage(p, genreId, type, signal) {
   const url = `${getApiOrigin()}/api/tmdb/discover/movie?${params.toString()}`
   try {
     const res = await fetch(url, { signal })
-    if (!res.ok) {
-      if (res.status === 429) {
-        await new Promise(r => setTimeout(r, 1500))
-        const retry = await fetch(url)
-        if (retry.ok) {
-          const data = await retry.json()
-          return (data.results || []).filter(m => m && m.poster_path)
-        }
-      }
-      return []
-    }
+    if (!res.ok) return []
     const data = await res.json()
     return (data.results || []).filter(m => m && m.poster_path)
   } catch (e) {
@@ -1238,7 +1232,7 @@ async function loadMovies(offset = 1, genreId = selectedGenreId.value, type = co
       // TMDB API supports max 500 pages; stop if we've reached it
       if (page > 500) break
       if (!added || !results.some(r => r.length)) break
-      await new Promise(r => setTimeout(r, 300))
+      await new Promise(r => setTimeout(r, 40))
     }
 
     if (!movies.value.length) {
