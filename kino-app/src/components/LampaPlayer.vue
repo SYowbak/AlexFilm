@@ -528,6 +528,11 @@ import {
   nextPlaybackRate,
   normalizeAudioTracks,
   normalizeResolvedSources,
+  searchPlanForEvent,
+  shouldRetryResolve,
+  resolveRetryDelay,
+  nextPlayableSourceIndex,
+  nextMediaGeneration,
 } from '../lib/playerControls.js'
 
 // hls.js — окремий async-чанк: сторінка фільму не завантажує ~500 КБ
@@ -834,9 +839,6 @@ let iframeLoadTimer = null
 // Сторож «embed не створив плеєр»: сторінка може завантажитися (load
 // відбувся), але всередині буде сторінка-помилка без вкладених фреймів.
 let embedPlayerTimer = null
-let uaController = null
-let uaPromise = null
-let uaRequestId = 0
 
 // Час останньої ознаки живості потоку: мережева подія HLS.js або рух
 // відтворення. Використовується watchdog'ом, щоб відрізняти «мертвий»
@@ -877,9 +879,13 @@ const EMBED_PLAYER_TIMEOUT_MS = 15000
 // Як часто перевіряємо наявність вкладеного плеєра.
 const EMBED_PLAYER_POLL_MS = 1000
 const HLS_RETRY_DELAY_MS = 1500
-// Пошук українського дубляжу може тривати довше за буферизацію потоку,
-// тому для нього окремий таймаут — інакше ми втратили б пріоритет дубляжу.
-const UA_REQUEST_TIMEOUT_MS = 60000
+// Resolver та /api/stream/ua ділять ліміт 10 пошуків/хв. На 429 чекаємо
+// Retry-After (або експоненційний backoff) і пробуємо ще двічі — інакше
+// плеєр показував би «Не вдалося отримати список джерел» замість справжньої
+// причини (забагато запитів).
+const RESOLVE_MAX_RETRIES = 2
+// Захист від запізнілої помилки <video>, яку викликав наш власний teardown.
+const TEARDOWN_ERROR_GRACE_MS = 500
 
 // Домени, з яких дозволено вбудовувати плеєр.
 // Сервер уже перевіряє це на своєму боці — тут дублюємо (defence in depth),
@@ -1251,8 +1257,9 @@ const tryNextSource = () => {
   let idx = sourceList.value.findIndex(s => s.id === currentSource.value)
   while (idx + 1 < sourceList.value.length) {
     const next = sourceList.value[++idx]
-    // playSource повертає false, якщо relay-URL не пройшов перевірку,
-    // — пропускаємо таке джерело, а не залишаємо вічний спінер.
+    // Нове джерело — нова медіа-сесія, щоб запізнілі події старого <video>
+    // не спричинили рекурсивний відкат через isCurrentMediaEvent.
+    mediaGeneration.value++
     if (playSource(next.id) !== false) return true
   }
   isBuffering.value = false
@@ -1744,20 +1751,37 @@ const loadSources = async () => {
 
   try {
     const res = await fetch(url.href, { signal: resolveController.signal })
-    const data = await res.json()
-    if (generation !== loadGeneration) return
-    sourceList.value = normalizeResolvedSources(data)
-    if (!sourceList.value.length) {
-      isBuffering.value = false
-      noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
-      return
+    if (!res.ok) {
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('Retry-After') || '1')
+        const waitMs = Math.max(1000, retryAfter * 1000)
+        loaderText.value = `Забагато запитів, повтор через ${retryAfter} с...`
+        await new Promise(r => setTimeout(r, waitMs))
+        if (generation !== loadGeneration) return
+        // Повторний запит після бекоффу
+        const res2 = await fetch(url.href, { signal: resolveController.signal })
+        if (!res2.ok) throw new Error(`HTTP ${res2.status}`)
+        return processResponse(res2)
+      }
+      throw new Error(`HTTP ${res.status}`)
     }
-    currentSource.value = sourceList.value[0].id
-    const started = await playSource(currentSource.value)
-    if (started === false) {
-      // Усі джерела з відповіді відхилені перевіркою relay-URL.
-      isBuffering.value = false
-      noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
+    return processResponse(res)
+
+    async function processResponse(res) {
+      const data = await res.json()
+      if (generation !== loadGeneration) return
+      sourceList.value = normalizeResolvedSources(data)
+      if (!sourceList.value.length) {
+        isBuffering.value = false
+        noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
+        return
+      }
+      currentSource.value = sourceList.value[0].id
+      const started = await playSource(currentSource.value)
+      if (started === false) {
+        // Перше джерело відхилено перевіркою relay-URL — пробуємо наступне
+        await tryNextSource()
+      }
     }
   } catch (err) {
     if (generation !== loadGeneration || err?.name === 'AbortError') return
@@ -1784,6 +1808,9 @@ const playSource = (id) => {
 
 const changeSource = (id) => {
   openMenu.value = null
+  // Нове джерело — нова медіа-сесія, щоб запізнілі події старого <video>
+  // не зламали новий потік (isCurrentMediaEvent охороняє, але bump — надійніше).
+  mediaGeneration.value++
   playSource(id)
 }
 
@@ -2282,7 +2309,8 @@ watch(
     // новий потік.
     mediaGeneration.value++
     await nextTick()
-    checkUaStream()
+    // UA-пошук тепер виключно через /api/stream/resolve (loadSources),
+    // щоб не витрачати спільний rate-limit двічі на фільм.
   },
   { immediate: true }
 )
