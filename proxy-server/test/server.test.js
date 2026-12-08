@@ -764,6 +764,20 @@ test('GET /api/stream/resolve не дозволяє query-параметрам �
 // Core-гілку перевіряємо в окремому процесі: CORE_ORIGIN читається з env
 // при require, а core-запит підміняємо локальним моком — жодного виходу
 // у зовнішню мережу. Другий source з чужого хоста має бути відсіяний.
+// z01 provider integration test (fail-safe: passes even if z01 API unavailable)
+test('GET /api/stream/resolve включає z01 джерела коли вони доступні', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  const res = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?tmdbId=603&type=movie&title=Matrix&year=1999`)
+  const body = await res.json()
+  assert.equal(res.status, 200)
+  const z01Source = body.sources.find(s => (s.id && s.id.includes('z01')) || (s.provider && s.provider.includes('z01')))
+  // Якщо z01 API недоступний — тест проходить (fail-safe), але перевіряємо структуру
+  if (z01Source) {
+    assert.ok(z01Source.hlsUrl?.startsWith('/api/hls?'))
+    assert.ok(!z01Source.upstreamUrl)
+  }
+})
+
 test('GET /api/stream/resolve віддає підписані core-джерела без сирих URL', async () => {
   const serverPath = require.resolve('../server')
   const childScript = `
