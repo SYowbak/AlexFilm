@@ -108,3 +108,5 @@ git push -u origin main
    Очікуваний результат — JSON з полем `sources[]`, де кожен об'єкт має `hlsUrl`, `quality`, `label`, `audioTracks`, `provider`, `uaPreferred`.
 
 > **Примітка:** `TMDB_TOKEN` для `uafilms-core` і `TMDB_API_KEY` для `alexfilm` — це різні ключі. `TMDB_TOKEN` (v4 Read Access Token) береться в налаштувах TMDB API → **Read Access Token**. `TMDB_API_KEY` (v3 API Key) — у тому ж розділі, але старіший формат. Обидва безкоштовні.
+>
+> **Примітка:** `z01.online` провайдер додано як fallback UA-агрегатор (UAKino, Eneyida, KinoUA, HDRezka UA, Bambook тощо). Працює, якщо доступний API z01.online. Якщо API недоступний — провайдер повертає порожні результати без помилок (fail-safe).
