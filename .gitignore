@@ -22,6 +22,5 @@ npm-debug.log*
 Thumbs.db
 
 # Other projects / submodules
-uafilms-core/
 .git_backup
 */.git_backup
