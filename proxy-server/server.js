@@ -1680,6 +1680,7 @@ async function searchEneyida(title, origTitle, year, mediaType) {
 // Спільний паралельний пошук для /api/stream/ua та /api/stream/resolve.
 // Усі вкладені httpGet() підхоплюють signal та origin із контексту.
 async function runUaSearch({ title, orig, year, type, signal, origin }) {
+  console.log('[runUaSearch DEBUG] Called with:', { title, orig, year, type })
   return requestContext.run({ signal, origin }, async () => {
     // УНІВЕРСАЛЬНИЙ ПОШУК: усі джерела ПАРАЛЕЛЬНО, потім обираємо
     // найкращий реліз за якістю (pickBestStreamResult). Раніше був
@@ -1837,15 +1838,20 @@ app.get('/api/stream/resolve', async (req, res) => {
   const episode = typeof req.query.episode === 'string' ? req.query.episode : ''
   const reqOrigin = getReqOrigin(req)
 
+  // bust=true — ігноруємо кеш (як у /api/stream/ua)
+  const bustCache = req.query.bust === 'true' || req.query.bust === '1'
+
   // Ті самі три захисти, що й у /api/stream/ua: кеш (не витрачає бюджет),
   // спільний rate-limit на клієнта та спільний in-flight cap. Без них
   // /resolve був би лазівкою для необмеженого пошуку по трьох майданчиках
   // і блокування нашого IP (див. коментар про захист вище).
   const cacheKey = JSON.stringify(['resolve', tmdbId, type, title, orig, year || 0, season, episode])
-  const cached = streamCache.get(cacheKey)
-  if (cached) {
-    if (cached.expiresAt > Date.now()) return res.json(cached.data)
-    streamCache.delete(cacheKey)
+  if (!bustCache) {
+    const cached = streamCache.get(cacheKey)
+    if (cached) {
+      if (cached.expiresAt > Date.now()) return res.json(cached.data)
+      streamCache.delete(cacheKey)
+    }
   }
 
   const rl = rateLimitHit(req)
@@ -1862,6 +1868,18 @@ app.get('/api/stream/resolve', async (req, res) => {
 
   const sources = []
   const controller = new AbortController()
+
+  // Перевіряє, чи URL вже є підписаним relay URL (/api/hls?url=...&sig=...)
+  const isSignedRelayUrl = (url) => {
+    try {
+      const parsed = new URL(url)
+      const relayOrigin = new URL(getHlsProxyOrigin()).origin
+      return parsed.origin === relayOrigin && parsed.pathname === '/api/hls' && parsed.searchParams.has('sig')
+    } catch {
+      return false
+    }
+  }
+
   res.on('close', () => {
     if (!res.writableEnded) {
       try { controller.abort() } catch (e) {}
@@ -1871,17 +1889,35 @@ app.get('/api/stream/resolve', async (req, res) => {
   try {
     if (title || orig) {
       try {
-        const ua = await runUaSearch({ title, orig, year: year || 0, type, signal: controller.signal, origin: reqOrigin })
+        console.log('[Resolve DEBUG] Calling runUaSearch with:', { title, orig, year: (year && year > 0) ? year : undefined, type })
+        // Передаємо рік тільки якщо він валідний (> 0), інакше identity gate ламається
+        const ua = await runUaSearch({ title, orig, year: (year && year > 0) ? year : undefined, type, signal: controller.signal, origin: reqOrigin })
+        console.log('[Resolve DEBUG] UA result:', ua ? { success: ua.success, hlsUrl: ua.hlsUrl ? 'present' : 'missing', sourceName: ua.sourceName } : 'null')
         if (ua?.hlsUrl) {
-          const src = buildClientSource({
-            id: 'ua_stream',
-            label: ua.sourceName || 'Український дубляж',
-            upstreamUrl: ua.hlsUrl,
-            quality: ua.qualityBadge || ua.quality || '',
-            audioTracks: [ua.language || 'Українська'],
-            provider: ua.sourceName || 'UA',
-          }, reqOrigin)
-          if (src) sources.push(src)
+          // UA-пошук повертає вже підписаний /api/hls URL — використовуємо його безпосередньо
+          const isSigned = isSignedRelayUrl(ua.hlsUrl)
+          console.log('[Resolve DEBUG] isSignedRelayUrl:', isSigned, 'for URL:', ua.hlsUrl?.substring(0, 80))
+          if (isSigned) {
+            sources.push({
+              id: 'ua_stream',
+              label: ua.sourceName || 'Український дубляж',
+              hlsUrl: ua.hlsUrl,
+              quality: ua.qualityBadge || ua.quality || '',
+              audioTracks: [ua.language || 'Українська'],
+              provider: ua.sourceName || 'UA',
+            })
+          } else {
+            // Fallback: якщо з якоїсь причини URL не підписаний — пробуємо підписати
+            const src = buildClientSource({
+              id: 'ua_stream',
+              label: ua.sourceName || 'Український дубляж',
+              upstreamUrl: ua.hlsUrl,
+              quality: ua.qualityBadge || ua.quality || '',
+              audioTracks: [ua.language || 'Українська'],
+              provider: ua.sourceName || 'UA',
+            }, reqOrigin)
+            if (src) sources.push(src)
+          }
         }
       } catch (err) {
         if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
