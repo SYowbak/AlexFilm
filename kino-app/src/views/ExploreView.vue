@@ -123,13 +123,12 @@
               <!-- Trailer or Backdrop Media at top -->
             <div class="panel-media-top">
               <div v-if="trailerKey" class="trailer-wrapper">
-                <iframe
-                  :src="`https://www.youtube-nocookie.com/embed/${trailerKey}?rel=0`"
-                  title="Трейлер"
-                  frameborder="0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowfullscreen
-                ></iframe>
+                <a class="trailer-link"
+                   :href="`https://www.youtube.com/watch?v=${trailerKey}`"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                  Трейлер на YouTube ↗
+                </a>
               </div>
               <div
                 v-else-if="selectedMovie.backdrop_path"
@@ -1652,17 +1651,30 @@ canvas {
 }
 
 .trailer-wrapper {
-  position: relative;
   width: 100%;
-  padding-bottom: 56.25%; /* 16:9 aspect ratio */
   background: #000;
+  border-radius: 0.75rem;
+  overflow: hidden;
 }
-.trailer-wrapper iframe {
-  position: absolute;
-  top: 0;
-  left: 0;
+.trailer-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 16 / 9;
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  color: #ffcc00;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid rgba(255, 204, 0, 0.3);
+  transition: all 0.2s ease;
+}
+.trailer-link:hover {
+  background: linear-gradient(135deg, #334155 0%, #1e293b 100%);
+  color: #fff;
+  border-color: #ffcc00;
+  box-shadow: 0 0 20px rgba(255, 204, 0, 0.3);
 }
 
 .media-hero-img {

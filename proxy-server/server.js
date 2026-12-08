@@ -28,6 +28,7 @@ const { AsyncLocalStorage } = require('async_hooks')
 const { pipeline } = require('stream/promises')
 const { once } = require('events')
 const { findBestMatches, parseYear, YEAR_TOLERANCE, sanitizeLog } = require('./matcher')
+const { parseCoreOrigin, coreApiUrl, normalizeCoreSources } = require('./coreResolver.js')
 
 const app = express()
 app.set('trust proxy', 1)
@@ -134,7 +135,11 @@ const MAX_HLS_CANDIDATES = 50
 
 // Домени, з яких дозволено завантажувати плеєр та HLS-потік.
 // Сторінки фільмів живуть на інших доменах — вони мають власний allow-list нижче.
-const ALLOWED_EMBED_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro']
+// Хост uafilms-core додаємо лише з серверного оточення — клієнт не може
+// підмінити його query-параметром і змусити relay ходити на довільний хост.
+const CORE_ORIGIN = process.env.UAFILMS_CORE_ORIGIN ? parseCoreOrigin(process.env.UAFILMS_CORE_ORIGIN) : null
+const CORE_HOST = CORE_ORIGIN ? new URL(CORE_ORIGIN).hostname : null
+const ALLOWED_EMBED_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro', ...(CORE_HOST ? [CORE_HOST] : [])]
 
 // CORS: дозволяємо лише локальний дев-сервер фронтенду.
 //
@@ -438,6 +443,22 @@ function buildHlsProxyUrl(upstreamUrl, customOrigin) {
   const sig = signHlsTarget(safe)
   const base = customOrigin || getHlsProxyOrigin()
   return `${base}/api/hls?url=${encodeURIComponent(safe)}&sig=${sig}`
+}
+
+/**
+ * Перетворює внутрішній запис джерела у безпечну для браузера відповідь.
+ *
+ * Клієнт отримує ТІЛЬКИ підписаний same-origin /api/hls URL: сирий
+ * upstream-URL і службове поле uaPreferred лишаються на сервері.
+ * Якщо upstream-URL не пройшов allow-list, джерело взагалі не потрапляє
+ * у відповідь (null), а не «протікає» як прямий URL.
+ */
+function buildClientSource(src, origin) {
+  if (!src || typeof src !== 'object') return null
+  const hlsUrl = buildHlsProxyUrl(src.upstreamUrl, origin)
+  if (!hlsUrl) return null
+  const { upstreamUrl, uaPreferred, ...clientSrc } = src
+  return { ...clientSrc, hlsUrl }
 }
 
 /**
@@ -1656,6 +1677,41 @@ async function searchEneyida(title, origTitle, year, mediaType) {
   return null
 }
 
+// Спільний паралельний пошук для /api/stream/ua та /api/stream/resolve.
+// Усі вкладені httpGet() підхоплюють signal та origin із контексту.
+async function runUaSearch({ title, orig, year, type, signal, origin }) {
+  return requestContext.run({ signal, origin }, async () => {
+    // УНІВЕРСАЛЬНИЙ ПОШУК: усі джерела ПАРАЛЕЛЬНО, потім обираємо
+    // найкращий реліз за якістю (pickBestStreamResult). Раніше був
+    // каскад «перший збіг виграє»: UASerials із 720p WEBRip перебивав
+    // UAFLIX із 1080p BDRemux, і користувач системно отримував гіршу
+    // якість, ніж була на платформах.
+    //
+    // Джерело, що впало (timeout/DNS), участі у виборі не бере —
+    // одне мертве джерело не ламає пошук і не сповільнює інші.
+    const settled = await Promise.allSettled([
+      searchUASerials(title, orig, year, type),
+      searchUafix(title, orig, year, type),
+      searchEneyida(title, orig, year, type),
+    ])
+
+    const candidates = []
+    for (const s of settled) {
+      if (s.status === 'fulfilled') {
+        if (s.value) candidates.push(s.value)
+        continue
+      }
+      // Скасування клієнтом має пробити всі шари — інакше 499
+      // перетворюється на звичайне «не знайдено».
+      const err = s.reason
+      if (err && (err.name === 'AbortError' || err.type === 'aborted')) throw err
+      console.warn('[Stream Search] джерело недоступне:', sanitizeLog(err?.message || String(err)))
+    }
+
+    return pickBestStreamResult(candidates)
+  })
+}
+
 // ───────────────────────────────────────────────
 // GET /api/stream/ua?title=...&orig=...&year=...&type=movie|series
 // ───────────────────────────────────────────────
@@ -1725,37 +1781,7 @@ app.get('/api/stream/ua', async (req, res) => {
 
   const reqOrigin = getReqOrigin(req)
   try {
-    // Усі вкладені httpGet() підхоплять signal із контексту.
-    const result = await requestContext.run({ signal: controller.signal, origin: reqOrigin }, async () => {
-      // УНІВЕРСАЛЬНИЙ ПОШУК: усі джерела ПАРАЛЕЛЬНО, потім обираємо
-      // найкращий реліз за якістю (pickBestStreamResult). Раніше був
-      // каскад «перший збіг виграє»: UASerials із 720p WEBRip перебивав
-      // UAFLIX із 1080p BDRemux, і користувач системно отримував гіршу
-      // якість, ніж була на платформах.
-      //
-      // Джерело, що впало (timeout/DNS), участі у виборі не бере —
-      // одне мертве джерело не ламає пошук і не сповільнює інші.
-      const settled = await Promise.allSettled([
-        searchUASerials(title, orig, year, type),
-        searchUafix(title, orig, year, type),
-        searchEneyida(title, orig, year, type),
-      ])
-
-      const candidates = []
-      for (const s of settled) {
-        if (s.status === 'fulfilled') {
-          if (s.value) candidates.push(s.value)
-          continue
-        }
-        // Скасування клієнтом має пробити всі шари — інакше 499
-        // перетворюється на звичайне «не знайдено».
-        const err = s.reason
-        if (err && (err.name === 'AbortError' || err.type === 'aborted')) throw err
-        console.warn('[Stream Search] джерело недоступне:', sanitizeLog(err && err.message ? err.message : String(err)))
-      }
-
-      return pickBestStreamResult(candidates)
-    })
+    const result = await runUaSearch({ title, orig, year, type, signal: controller.signal, origin: reqOrigin })
 
     if (result) {
       // Клієнт ніколи не отримує прямий upstream HLS: усі маніфести й
@@ -1787,6 +1813,106 @@ app.get('/api/stream/ua', async (req, res) => {
     console.error('[Stream Search Error]:', sanitizeLog(err && err.message ? err.message : String(err)))
     // Не віддаємо внутрішні деталі (URL-и, DNS-помилки) назовні
     return res.status(500).json({ error: 'Внутрішня помилка пошуку джерела' })
+  } finally {
+    inflightSearches--
+  }
+})
+
+// ───────────────────────────────────────────────
+// GET /api/stream/resolve?tmdbId=...&type=movie|series&title=...&orig=...&year=...
+//
+// Повертає ТІЛЬКИ прямі HLS-джерела без реклами: Ukrainian search
+// (за наявності title/orig) та uafilms-core (за наявності серверного
+// UAFILMS_CORE_ORIGIN). Клієнт ніколи не отримує сирий upstream-URL —
+// усі джерела підписані через локальний HLS-relay.
+// ───────────────────────────────────────────────
+app.get('/api/stream/resolve', async (req, res) => {
+  const tmdbId = typeof req.query.tmdbId === 'string' ? req.query.tmdbId.trim() : ''
+  if (!/^\d+$/.test(tmdbId)) return res.status(400).json({ error: 'Потрібно вказати коректний tmdbId' })
+  const type = req.query.type === 'series' ? 'series' : 'movie'
+  const title = String(req.query.title || '').slice(0, MAX_TITLE_LEN)
+  const orig = String(req.query.orig || '').slice(0, MAX_TITLE_LEN)
+  const year = parseYear(String(req.query.year || ''))
+  const season = typeof req.query.season === 'string' ? req.query.season : ''
+  const episode = typeof req.query.episode === 'string' ? req.query.episode : ''
+  const reqOrigin = getReqOrigin(req)
+
+  // Ті самі три захисти, що й у /api/stream/ua: кеш (не витрачає бюджет),
+  // спільний rate-limit на клієнта та спільний in-flight cap. Без них
+  // /resolve був би лазівкою для необмеженого пошуку по трьох майданчиках
+  // і блокування нашого IP (див. коментар про захист вище).
+  const cacheKey = JSON.stringify(['resolve', tmdbId, type, title, orig, year || 0, season, episode])
+  const cached = streamCache.get(cacheKey)
+  if (cached) {
+    if (cached.expiresAt > Date.now()) return res.json(cached.data)
+    streamCache.delete(cacheKey)
+  }
+
+  const rl = rateLimitHit(req)
+  if (!rl.allowed) {
+    res.set('Retry-After', String(rl.retryAfter))
+    console.warn(`[Rate Limit] Відхилено resolve для ${clientKey(req)} — перевищено ${RATE_LIMIT_MAX}/хв`)
+    return res.status(429).json({ error: 'Забагато запитів пошуку. Спробуйте за хвилину.' })
+  }
+  if (inflightSearches >= MAX_INFLIGHT_SEARCHES) {
+    console.warn('[Rate Limit] Відхилено resolve — досягнуто ліміту одночасних пошуків')
+    return res.status(429).json({ error: 'Забагато одночасних пошуків. Спробуйте за мить.' })
+  }
+  inflightSearches++
+
+  const sources = []
+  const controller = new AbortController()
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      try { controller.abort() } catch (e) {}
+    }
+  })
+
+  try {
+    if (title || orig) {
+      try {
+        const ua = await runUaSearch({ title, orig, year: year || 0, type, signal: controller.signal, origin: reqOrigin })
+        if (ua?.hlsUrl) {
+          const src = buildClientSource({
+            id: 'ua_stream',
+            label: ua.sourceName || 'Український дубляж',
+            upstreamUrl: ua.hlsUrl,
+            quality: ua.qualityBadge || ua.quality || '',
+            audioTracks: [ua.language || 'Українська'],
+            provider: ua.sourceName || 'UA',
+          }, reqOrigin)
+          if (src) sources.push(src)
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
+      }
+    }
+
+    if (CORE_ORIGIN && !controller.signal.aborted) {
+      const api = coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode)
+      const coreController = new AbortController()
+      const coreTimeout = setTimeout(() => coreController.abort(), 20000)
+      controller.signal.addEventListener('abort', () => coreController.abort(), { once: true })
+      try {
+        const response = await fetch(api, { signal: coreController.signal, headers: { Accept: 'application/json' } })
+        if (response.ok) {
+          const payload = await response.json()
+          for (const src of normalizeCoreSources(payload, CORE_ORIGIN)) {
+            const clientSrc = buildClientSource(src, reqOrigin)
+            if (clientSrc) sources.push(clientSrc)
+          }
+        }
+      } catch (err) {
+        console.warn('[Resolve] uafilms-core недоступний:', sanitizeLog(err?.message || err))
+      } finally {
+        clearTimeout(coreTimeout)
+      }
+    }
+
+    const data = { success: sources.length > 0, sources }
+    // Скасований клієнт не має отруювати кеш частковим результатом.
+    if (!controller.signal.aborted) setCache(cacheKey, data)
+    return res.json(data)
   } finally {
     inflightSearches--
   }
@@ -2307,6 +2433,7 @@ if (require.main === module) {
 module.exports = {
   app,
   probeStreamHls,
+  runUaSearch,
   pickBestStreamResult,
   ALLOWED_HLS_CONTENT_TYPES,
   extractPageYear,
@@ -2319,6 +2446,7 @@ module.exports = {
   hostAllowed,
   extractHlsUrl,
   buildHlsProxyUrl,
+  buildClientSource,
   rewriteHlsManifest,
   signHlsTarget,
   verifyHlsTargetSignature,

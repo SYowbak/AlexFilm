@@ -54,24 +54,19 @@
       </div>
       <span class="lampa-big-title">Дивитися «{{ title }}»</span>
       <span class="lampa-big-sub">{{ startMetaLine }}</span>
-      <div v-if="uaChecked && !lastUaData && !uaEmbedUrl" class="ua-fallback" @click.stop>
+    </div>
+
+    <!-- Жодне джерело без реклами не знайдено: чесно показуємо шляхи пошуку -->
+    <div v-if="noSourceMessage" class="lampa-no-source">
+      <p>{{ noSourceMessage }}</p>
+      <div class="ua-fallback__links">
         <button
-          v-if="!uaSearching"
+          v-for="link in uaSearchLinks"
+          :key="link.name"
           type="button"
-          class="ua-fallback__link ua-fallback__retry"
-          @click="tryClientUaDiscovery"
-        >Знайти дубляж тут</button>
-        <span v-else class="ua-fallback__hint">Шукаємо дубляж…</span>
-        <span class="ua-fallback__hint">Або знайдіть дубляж на сайтах:</span>
-        <div class="ua-fallback__links">
-          <button
-            v-for="link in uaSearchLinks"
-            :key="link.name"
-            type="button"
-            class="ua-fallback__link"
-            @click="openUaSearchLink(link.url)"
-          >{{ link.name }}</button>
-        </div>
+          class="ua-fallback__link"
+          @click="openUaSearchLink(link.url)"
+        >{{ link.name }}</button>
       </div>
     </div>
 
@@ -219,12 +214,11 @@
                   </button>
                   <div v-if="openMenu === 'source'" class="lampa-menu">
                     <button
-                      v-for="src in availableSources"
+                      v-for="src in sourceList"
                       :key="src.id"
                       type="button"
                       class="lampa-menu__item"
-                      :class="{ active: currentSource === src.id, unavailable: src.unavailable }"
-                      :disabled="src.unavailable"
+                      :class="{ active: currentSource === src.id }"
                       @click="changeSource(src.id)"
                     >
                       {{ src.label }}
@@ -438,66 +432,15 @@
       </div>
     </template>
 
-    <!-- ══════════════ ВАРІАНТ 2: МІНІМАЛЬНИЙ ТОПБАР (для IFRAME режиму) ══════════════ -->
-    <div v-if="hasStarted && !isHlsMode" class="iframe-topbar" :class="{ 'topbar--visible': showControls }">
-      <div class="iframe-topbar__title">{{ title }}</div>
-
-      <!-- Перемикач джерел -->
-      <div class="lampa-dropdown-wrap">
-        <button type="button" class="iframe-src-btn" @click.stop="toggleMenu('source')" title="Джерело відтворення" :aria-label="`Джерело відтворення: ${currentSourceLabel}`" :aria-expanded="openMenu === 'source'">
-          <span class="player-panel__source-text">{{ currentSourceLabel }}</span>
-          <svg class="player-panel__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
-        <div v-if="openMenu === 'source'" class="lampa-menu lampa-menu--top">
-          <button
-            v-for="src in availableSources"
-            :key="src.id"
-            type="button"
-            class="lampa-menu__item"
-            :class="{ active: currentSource === src.id, unavailable: src.unavailable }"
-            :disabled="src.unavailable"
-            @click="changeSource(src.id)"
-          >
-            {{ src.label }}
-          </button>
-          <button
-            v-if="uaChecked && !lastUaData"
-            type="button"
-            class="lampa-menu__item lampa-menu__item--retry"
-            @click="retryUaSearch"
-          >
-            <svg class="lampa-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <polyline points="21 3 21 9 15 9" />
-            </svg>
-            Повторити пошук дубляжу
-          </button>
-        </div>
-      </div>
-
-      <!-- Кнопка повного екрану -->
-      <button type="button" class="lampa-btn-icon" @click="toggleFullscreen" title="На весь екран" :aria-label="isFullscreen ? 'Вийти з повного екрану' : 'На весь екран'">
-        <svg v-if="!isFullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-        </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
-        </svg>
-      </button>
-    </div>
-
     <!-- Вибір джерел ДО запуску (під постером) -->
     <div v-if="!hasStarted" class="pre-source-bar">
       <button
-        v-for="src in availableSources"
+        v-for="src in sourceList"
         :key="src.id"
         type="button"
         class="pre-src-btn"
-        :class="{ active: currentSource === src.id, 'pre-src-btn--ua': src.isUa, 'pre-src-btn--off': src.unavailable }"
-        :disabled="src.unavailable"
-        @click="currentSource = src.id"
+        :class="{ active: currentSource === src.id }"
+        @click="changeSource(src.id)"
       >
         {{ src.label }}
       </button>
@@ -519,14 +462,6 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import {
-  GLOBAL_FALLBACK_ORDER,
-  GLOBAL_EMBED_HOSTS,
-  nextFallbackSource,
-  buildEmbedUrl,
-  buildEmbedIframeAttributes,
-  isEmbedPlayerAlive,
-} from '../lib/embedFallback.js'
 import { getApiOrigin } from '../utils/config'
 import {
   PLAYBACK_RATES,
@@ -535,6 +470,12 @@ import {
   clampSeek,
   nextPlaybackRate,
   normalizeAudioTracks,
+  normalizeResolvedSources,
+  searchPlanForEvent,
+  shouldRetryResolve,
+  resolveRetryDelay,
+  nextPlayableSourceIndex,
+  nextMediaGeneration,
 } from '../lib/playerControls.js'
 
 // hls.js — окремий async-чанк: сторінка фільму не завантажує ~500 КБ
@@ -798,7 +739,9 @@ const restoreLiveSession = () => {
   if (!session.source || !(session.time > 0)) return false
   if (Date.now() - session.savedAt > 10 * 60 * 1000) return false
   pendingSeekTime = session.time
-  loadSource(session.source)
+  // Підписані relay-URL мають обмежений час життя, тому на відновленні
+  // сесії заново питаємо resolver; позицію застосує onLoadedMetadata.
+  loadSources()
   return true
 }
 
@@ -813,32 +756,22 @@ const releaseQuality = ref('')
 const selectedAudio   = ref('Українська (Дубляж)')
 const uaChecked       = ref(false)
 
-// Пріоритет #1 — український дубляж (UASerials/Ashdi, Eneyida, UAFLIX) за замовчуванням
-const currentSource = ref('ua_stream')
-const lastUaData    = ref(null)
+// Список джерел приходить ТІЛЬКИ з /api/stream/resolve — він уже містить
+// підписані same-origin HLS-посилання, жодних embed-URL.
+const sourceList      = ref([]) // [{ id, label, hlsUrl, quality, audioTracks }]
+const currentSource   = ref('')
+const noSourceMessage = ref('')
+const lastUaData      = ref(null)
 
-let iframeEl    = null
 let hideTimer   = null
 let hlsInstance = null
 let watchdogTimer = null
 let hlsRetryCount = 0
-// Резервний iframe UA-джерела. Сторонні плеєри (zetvideo/ashdi/hdvbua)
-// вбудовують РЕКЛАМУ, тому ми за замовчуванням граємо їхні потоки
-// УСІМ СВОЇМ HLS-плеєром. Цей iframe лишається аварією на випадок,
-// коли наш плеєр не може відтворити потік (напр. невідомий кодек).
-let uaIframeFallback = null
 let docClickHandler = null
 let fullscreenHandler = null
 let pageHideHandler = null
 let retryTimer = null
 let fallbackTimer = null
-let iframeLoadTimer = null
-// Сторож «embed не створив плеєр»: сторінка може завантажитися (load
-// відбувся), але всередині буде сторінка-помилка без вкладених фреймів.
-let embedPlayerTimer = null
-let uaController = null
-let uaPromise = null
-let uaRequestId = 0
 
 // Час останньої ознаки живості потоку: мережева подія HLS.js або рух
 // відтворення. Використовується watchdog'ом, щоб відрізняти «мертвий»
@@ -872,29 +805,20 @@ const STALL_IDLE_MS = 30000
 // Як часто сторож перевіряє, чи потік ще живий
 const STALL_CHECK_INTERVAL_MS = 2000
 const FALLBACK_DELAY_MS = 600
-const IFRAME_LOAD_TIMEOUT_MS = 12000
-// Скільки чекаємо, доки embed створить вкладений плеєр. Якщо за цей
-// час вкладених фреймів так і не з'явилося — сторінка-помилка, а не плеєр.
-const EMBED_PLAYER_TIMEOUT_MS = 15000
-// Як часто перевіряємо наявність вкладеного плеєра.
-const EMBED_PLAYER_POLL_MS = 1000
 const HLS_RETRY_DELAY_MS = 1500
-// Пошук українського дубляжу може тривати довше за буферизацію потоку,
-// тому для нього окремий таймаут — інакше ми втратили б пріоритет дубляжу.
-const UA_REQUEST_TIMEOUT_MS = 60000
+// Resolver та /api/stream/ua ділять ліміт 10 пошуків/хв. На 429 чекаємо
+// Retry-After (або експоненційний backoff) і пробуємо ще двічі — інакше
+// плеєр показував би «Не вдалося отримати список джерел» замість справжньої
+// причини (забагато запитів).
+const RESOLVE_MAX_RETRIES = 2
+// Захист від запізнілої помилки <video>, яку викликав наш власний teardown.
+const TEARDOWN_ERROR_GRACE_MS = 500
 
-// Домени, з яких дозволено вбудовувати плеєр.
-// Сервер уже перевіряє це на своєму боці — тут дублюємо (defence in depth),
-// щоб випадкова/підроблена відповідь не стала iframe.src.
-//
-// Окремі списки: UA-аварійний iframe дозволяємо лише з майданчиків,
-// з яких proxy реально віддає HLS; глобальні embed'и — окремо.
-const ALLOWED_UA_FRAME_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro']
-const ALLOWED_GLOBAL_FRAME_HOSTS = GLOBAL_EMBED_HOSTS
-const ALLOWED_FRAME_HOSTS = [...ALLOWED_UA_FRAME_HOSTS, ...ALLOWED_GLOBAL_FRAME_HOSTS]
 // HLS-потоки proxy віддає ЛИШЕ з цих доменів (серверний ALLOWED_EMBED_HOSTS).
-// Клієнтський список НЕ ширший за серверний.
-const ALLOWED_HLS_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro']
+// Клієнтський список НЕ ширший за серверний. Хост uafilms-core приходить
+// ТІЛЬКИ з build-змінної — відповідь/resolve не може розширити allow-list.
+const CORE_HOST = (import.meta.env.VITE_UAFILMS_CORE_HOST || '').trim().toLowerCase()
+const ALLOWED_HLS_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro', ...(CORE_HOST ? [CORE_HOST] : [])]
 // HLS віддається через локальний relay proxy: upstream-сегменти мають
 // CORS, який не дозволяє origin http://localhost:5173. Relay сам
 // перевіряє allow-list; клієнт додатково перевіряє і origin, і
@@ -904,6 +828,7 @@ const ALLOWED_HLS_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro']
 // інакше браузер пішов би напряму на CDN поза переписуванням маніфеста.
 const RELAY_ORIGIN = getApiOrigin()
 const RELAY_PATH = '/api/hls'
+const RESOLVE_PATH = '/api/stream/resolve'
 // Підпис HMAC-SHA256 від proxy (64 hex-символи). Без нього relay не
 // приймає URL — тож клієнт перевіряє лише формат, а справжню авторизацію
 // робить сервер.
@@ -925,14 +850,10 @@ const isSafeUrl = (url, allowedHosts) => {
     return false
   }
 }
-
-const isAllowedFrameUrl = (url) => isSafeUrl(url, ALLOWED_FRAME_HOSTS)
-// Аварійний iframe майданчика — ТІЛЬКИ з UA-доменів (не глобальні embed'и).
-const isAllowedUaFrameUrl = (url) => isSafeUrl(url, ALLOWED_UA_FRAME_HOSTS)
 // Перевірка HLS-потоку: приймаємо ЛИШЕ локальний relay-URL.
 // Сервер вже валідовує hlsUrl і підписує target, але клієнт мусить
 // відкинути і прямі upstream-URL, і relay-URL у дивній формі — інакше
-// підміна відповіді proxy повела б браузер на CDN поза переписуванням
+// підміна відповіді proxy повела б браузер на CDN poza переписуванням
 // маніфеста (або з credentials у зовнішньому URL).
 const isAllowedHlsUrl = (url) => {
   try {
@@ -961,40 +882,11 @@ const sanitizeLog = (value) => String(value ?? '')
   .trim()
   .slice(0, 240)
 
-// Список джерел. Без емодзі: підписи мають виглядати як у професійному
-// медіаплеєрі, а не як у чаті.
-// Один запис на UA-дубляж: «Оригінальний плеєр майданчика» і «UASerials /
-// Ashdi» грали ТОЙ САМИЙ потік через власний HLS — окремий пункт був
-// дублем у меню джерел.
-const SOURCES = [
-  { id: 'ua_stream', label: 'UASerials / Ashdi', isUa: true },
-  { id: 'vidsrcme',  label: 'VidSrc.me' },
-  { id: 'twoembed',  label: '2Embed' },
-  { id: 'vidsrcbuzz', label: 'VidSrc.Buzz' },
-  { id: 'vidsrc2',   label: '2Embed.skin' },
-]
-
-const availableSources = computed(() => {
-  return SOURCES.map(s => {
-    if (s.isUa && lastUaData.value) {
-      // Показуємо реальне джерело, з якого прийшов дубляж.
-      return { ...s, label: lastUaData.value.sourceName || 'UA Дубляж' }
-    }
-    // Чесний статус: якщо перевірка вже завершилась і UA-релізу немає —
-    // не обіцяємо дубляж, якого не буде
-    if (s.isUa && uaChecked.value && !lastUaData.value) {
-      return { ...s, label: 'UA дубляж — не знайдено', unavailable: true }
-    }
-    return s
-  })
-})
-
-const currentSourceLabel = computed(() => {
-  if (currentSource.value === 'ua_stream' && (isHlsMode.value || uaEmbedUrl.value)) return 'Український дубляж'
-  const src = availableSources.value.find(s => s.id === currentSource.value)
-  if (!src) return 'UA Дубляж'
-  return src.label
-})
+// Меню джерел будується виключно з відповіді /api/stream/resolve.
+// Підпис беремо з сервера — він уже відображає реальний провайдер/дубляж.
+const currentSourceLabel = computed(() =>
+  sourceList.value.find(s => s.id === currentSource.value)?.label || 'Автоматичний вибір'
+)
 
 // Коли серверний автопошук не зміг дістатися до сайтів (часто блокується
 // IP хостингу), найнадійніший шлях — відкрити пошук у браузері користувача.
@@ -1013,92 +905,6 @@ const openUaSearchLink = (url) => {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-// Сервер на Render бачить «легку» версію сторінки UAFLIX (лише трейлер),
-// а браузер користувача — повну. Через CORS-relay (дозволяє *) ми можемо
-// отримати справжнє посилання на плеєр у самому браузері й вбудувати його
-// сюди — без переходу на інший сайт.
-const UA_RELAYS = [
-  'https://apx.lme.isroot.in/destination/',
-  'https://api.allorigins.win/raw?url=',
-]
-// Хости мають збігатися з ALLOWED_UA_FRAME_HOSTS (і серверним
-// ALLOWED_EMBED_HOSTS): знаходити embed, який ми все одно відхилимо, — марно.
-const UA_EMBED_HOST_RE = /^https?:\/\/(?:[\w-]+\.)?(zetvideo\.net|ashdi\.vip|hdvbua\.pro)\//i
-const uaEmbedUrl = ref('')
-const uaSearching = ref(false)
-
-const fetchViaRelay = (relay, url) => fetch(relay + encodeURIComponent(url))
-
-const extractEmbedUrl = (html) => {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  const candidates = []
-  for (const frame of doc.querySelectorAll('iframe')) {
-    candidates.push(frame.getAttribute('src') || frame.getAttribute('data-src') || '')
-  }
-  // UAFLIX кладе плеєр у <meta property="og:video:iframe"> замість
-  // живого <iframe> — звичайний DOMParser тут нічого не знайде.
-  const meta = doc.querySelector('meta[property="og:video:iframe"]')?.getAttribute('content') || ''
-  const metaSrc = meta.match(/src=["']([^"']+)["']/i)
-  if (metaSrc) candidates.push(metaSrc[1])
-  for (const src of candidates) {
-    if (!src) continue
-    const normalized = src.startsWith('//') ? `https:${src}` : src
-    if (UA_EMBED_HOST_RE.test(normalized)) return normalized
-  }
-  return null
-}
-
-async function tryClientUaDiscovery() {
-  if (uaSearching.value || uaEmbedUrl.value) return
-  const query = (props.originalTitle || props.title || '').trim()
-  if (!query) return
-  uaSearching.value = true
-  try {
-    for (const relay of UA_RELAYS) {
-      try {
-        const searchUrl = new URL(`https://uafix.net/index.php?do=search&subaction=search&story=${encodeURIComponent(query)}`)
-        searchUrl.searchParams.set('cb', String(Date.now()))
-        const sRes = await fetchViaRelay(relay, searchUrl.href)
-        if (!sRes.ok) continue
-        const sDoc = new DOMParser().parseFromString(await sRes.text(), 'text/html')
-        let filmHref = null
-        sDoc.querySelectorAll('.sres-wrap, article, .short-item').forEach(card => {
-          if (filmHref) return
-          const href = card.querySelector('h2')?.closest('a')?.getAttribute('href') || ''
-          if (href.includes('/films/') || href.includes('/serialy/')) filmHref = href
-        })
-        if (!filmHref) continue
-
-        const filmPage = new URL(filmHref, 'https://uafix.net')
-        for (let attempt = 0; attempt < 3; attempt++) {
-          filmPage.searchParams.set('cb', String(Date.now() + attempt))
-          const pRes = await fetchViaRelay(relay, filmPage.href)
-          if (!pRes.ok) continue
-          const found = extractEmbedUrl(await pRes.text())
-          if (found) {
-            uaEmbedUrl.value = found
-            // знайдений у браузері дубляж іде в загальний ланцюжок iframe
-            // (там є watchdog і прибирання мертвих сторінок), а не в
-            // постійний шар поверх плеєра.
-            if (isAllowedUaFrameUrl(found)) uaIframeFallback = found
-            return
-          }
-        }
-      } catch (e) {
-        console.warn('[Player] UA-релей недоступний:', sanitizeLog(e?.message || e))
-      }
-    }
-  } finally {
-    uaSearching.value = false
-  }
-}
-
-watch([uaChecked, lastUaData], ([checked, data]) => {
-  if (checked && !data && !uaEmbedUrl.value && !hasStarted.value) {
-    tryClientUaDiscovery()
-  }
-})
-
 // Короткий ряд метаданих у верхній панелі: мова дубляжу без деталей
 // («Українська (Офіційний дубляж)» → «Українська»), повний текст — у title.
 const audioLabel = computed(() => {
@@ -1116,11 +922,6 @@ const startMetaLine = computed(() => {
     ? `Український дубляж · ${releaseQuality.value}`
     : 'Український дубляж'
 })
-
-// ── Embed fallback URLs ──────────────────────────────────────────
-// Fallback будується ЗА TMDB ID — він не може показати інший фільм.
-// Сама логіка (URL, ланцюжок відкату, атрибути iframe) — у lib/embedFallback.js,
-// щоб її можна було покрити тестами без браузера.
 
 const progressPercent = computed(() => {
   if (!duration.value) return 0
@@ -1141,14 +942,6 @@ const currentTimeFormatted = computed(() => formatTime(currentTime.value))
 const remainingFormatted   = computed(() => formatTime(Math.max(0, duration.value - currentTime.value)))
 
 // ── Cleaners ────────────────────────────────────────────────────
-const removeIframe = () => {
-  clearEmbedPlayerTimer()
-  if (iframeEl) {
-    iframeEl.remove()
-    iframeEl = null
-  }
-}
-
 const destroyHls = () => {
   clearStreamWatchdog()
   // Стан доріжок належить медіа-сесії: новий потік — нові списки.
@@ -1193,20 +986,6 @@ const clearFallbackTimer = () => {
   }
 }
 
-const clearIframeLoadTimer = () => {
-  if (iframeLoadTimer) {
-    clearTimeout(iframeLoadTimer)
-    iframeLoadTimer = null
-  }
-}
-
-const clearEmbedPlayerTimer = () => {
-  if (embedPlayerTimer) {
-    clearInterval(embedPlayerTimer)
-    embedPlayerTimer = null
-  }
-}
-
 /**
  * Єдиний watchdog буферизації/залипання потоку.
  *
@@ -1234,7 +1013,7 @@ const startStreamWatchdog = () => {
       return
     }
 
-    console.warn('[Player] Потік залип на буферизації — перемикаюсь на резервне джерело')
+    console.warn('[Player] Потік залип на буферизації — пробую наступне джерело')
     handleStreamFailure()
   }
   watchdogTimer = setTimeout(check, STALL_CHECK_INTERVAL_MS)
@@ -1244,9 +1023,8 @@ const startStreamWatchdog = () => {
  * Спроба врятувати потік на найнижчому рівні якості.
  *
  * Найнижчий рівень зазвичай найсумісніший (H.264/AAC) і найлегший для
- * завантаження. Тому перед тим, як показувати рекламний iframe майданчика,
- * ми даємо потоку ще один шанс на нижчій якості — так реклама показується
- * рідше, а користувач все ще отримує український дубляж.
+ * завантаження. Перед перемиканням на наступне джерело зі списку resolver'а
+ * даємо потоку ще один шанс на нижчій якості.
  */
 const tryLowestHlsLevel = () => {
   if (!hlsInstance || !Array.isArray(hlsInstance.levels) || !hlsInstance.levels.length) return false
@@ -1279,10 +1057,29 @@ const tryLowestHlsLevel = () => {
 }
 
 /**
+ * Наступне джерело ТІЛЬКИ зі списку, який повернув /api/stream/resolve.
+ * Жодних iframe/embed-fallback: якщо список вичерпано — чесне повідомлення.
+ */
+const tryNextSource = () => {
+  let idx = sourceList.value.findIndex(s => s.id === currentSource.value)
+  while (idx + 1 < sourceList.value.length) {
+    const next = sourceList.value[++idx]
+    // Нове джерело — нова медіа-сесія, щоб запізнілі події старого <video>
+    // не спричинили рекурсивний відкат через isCurrentMediaEvent.
+    mediaGeneration.value++
+    if (playSource(next.id) !== false) return true
+  }
+  isBuffering.value = false
+  clearStreamWatchdog()
+  noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
+  return false
+}
+
+/**
  * Єдиний шлях відмови від HLS-потоку:
- *   1) спроба найнижчого рівня (ще без реклами);
- *   2) аварійний iframe майданчика (український дубляж, але з рекламою);
- *   3) глобальний embed.
+ *   1) спроба найнижчого рівня;
+ *   2) наступне джерело зі списку resolver'а;
+ *   3) якщо джерел більше немає — повідомлення про відсутність безрекламного джерела.
  */
 const handleStreamFailure = () => {
   if (streamFailureHandling) return
@@ -1294,9 +1091,8 @@ const handleStreamFailure = () => {
     // викликати @error і спричинити рекурсивний відкат.
     isHlsMode.value = false
     destroyHls()
-    removeIframe()
-    isBuffering.value = false
-    if (!fallbackToUaFrame()) fallbackToGlobal()
+    clearStreamWatchdog()
+    tryNextSource()
   } finally {
     streamFailureHandling = false
   }
@@ -1378,147 +1174,11 @@ const handleAutoplayBlocked = (err, generation) => {
   return true
 }
 
-// Порядок глобальних fallback-джерел і правила переходу — у lib/embedFallback.js
-// (там же тести). Тут лише застосування.
-
-// Єдиний шлях відкату на глобальний embed. Якщо поточне global-джерело
-// не створило плеєр, беремо наступне — інакше залишився б чорний
-// екран без пояснення.
-const fallbackToGlobal = () => {
-  const nextSource = nextFallbackSource(GLOBAL_FALLBACK_ORDER, currentSource.value)
-
-  if (!nextSource) {
-    isBuffering.value = false
-    clearStreamWatchdog()
-    clearEmbedPlayerTimer()
-    loaderText.value = 'Усі резервні джерела недоступні'
-    return
-  }
-
-  console.warn('[Player] Українське джерело недоступне → перемикаюсь на', nextSource)
-  loadSource(nextSource)
-}
-
-// ── Iframe Renderer ─────────────────────────────────────────────
-const showIframe = (url, { timeoutMs = EMBED_PLAYER_TIMEOUT_MS } = {}) => {
-  if (!containerRef.value || !url) return false
-
-  // Клієнтська перевірка хоста (сервер перевіряє так само)
-  if (!isAllowedFrameUrl(url)) {
-    console.warn('[Player] iframe з недозволеного домену відхилено:', sanitizeLog(url))
-    isBuffering.value = false
-    clearStreamWatchdog()
-    loaderText.value = 'Джерело відео недоступне'
-    return false
-  }
-
-  isHlsMode.value = false
-  destroyHls()
-  removeIframe()
-  clearStreamWatchdog()
-  clearIframeLoadTimer()
-
-  const iframe = document.createElement('iframe')
-  iframe.src = url
-  // Атрибути — з lib/embedFallback.js. УВАГА: атрибута `sandbox` тут НЕМАЄ
-  // і бути не повинно: vidsrc.sh перевіряє наявність пісочниці і віддає
-  // «Embedding not allowed» (HTTP 403) — відео просто не запускається.
-  // Безпеку забезпечує allow-list доменів (клієнтський і серверний),
-  // https-only, стандартний порт і відсутність credentials у URL.
-  const iframeAttrs = buildEmbedIframeAttributes()
-  for (const [name, value] of Object.entries(iframeAttrs)) {
-    iframe.setAttribute(name, value)
-  }
-  iframe.style.cssText = [
-    'position:absolute', 'inset:0', 'width:100%', 'height:100%',
-    'border:none', 'z-index:6', 'background:#000',
-  ].join(';')
-
-  containerRef.value.appendChild(iframe)
-  iframeEl = iframe
-
-  // Окремий watchdog на ЗАВАНТАЖЕННЯ iframe: якщо сторінка не віддала
-  // load-подію за 12 с — перемикаємось на резервне джерело,
-  // інакше плеєр «завмер» би на порожньому чорному екрані.
-  const generation = loadGeneration
-  iframeLoadTimer = setTimeout(() => {
-    iframeLoadTimer = null
-    if (generation !== loadGeneration) return
-    if (iframeEl !== iframe) return
-    console.warn('[Player] iframe не завантажився за таймаут — перемикаюсь на резервне джерело')
-    removeIframe()
-    fallbackToGlobal()
-  }, IFRAME_LOAD_TIMEOUT_MS)
-
-  iframe.addEventListener('load', () => {
-    clearIframeLoadTimer()
-    if (generation !== loadGeneration) return
-    if (iframeEl !== iframe) return
-    // Спінер знімаємо ТІЛЬКИ після реальної load-події iframe — інакше
-    // користувач бачить чорний екран 12 секунд без жодного пояснення.
-    isBuffering.value = false
-  })
-
-  // Watchdog на «плеєр не створився».
-  //
-  // Embed може завантажитися (load відбувся), але всередині буде
-  // сторінка-помилка: «Embedding not allowed», «джерело недоступне» тощо.
-  // Така сторінка не створює вкладеного плеєра — тобто `contentWindow.length`
-  // залишається 0. Єдина кросс-доменна ознака, доступна батьківській стороні.
-  //
-  // Без цього сторожа плеєр «завмер» би на чорному екрані: жоден load-події
-  // не було (сторінка-помилка теж завантажується), тож ланцюжок відкату
-  // не просувався б далі.
-  const embedStartedAt = Date.now()
-  clearEmbedPlayerTimer()
-  embedPlayerTimer = setInterval(() => {
-    if (generation !== loadGeneration || iframeEl !== iframe) {
-      clearEmbedPlayerTimer()
-      return
-    }
-    let nestedFrames = 0
-    try {
-      nestedFrames = iframe.contentWindow ? iframe.contentWindow.length : 0
-    } catch (e) {
-      nestedFrames = 0
-    }
-    if (isEmbedPlayerAlive(nestedFrames)) {
-      clearEmbedPlayerTimer()
-      return
-    }
-    if (Date.now() - embedStartedAt < timeoutMs) return
-    clearEmbedPlayerTimer()
-    console.warn('[Player] Джерело не створило плеєр — перемикаюсь на резервне')
-    removeIframe()
-    fallbackToGlobal()
-  }, EMBED_PLAYER_POLL_MS)
-
-  isBuffering.value = true
-  loaderText.value = 'Завантаження джерела...'
-  isPlaying.value = true
-  return true
-}
-
-/**
- * Аварійний перехід на плеєр майданчика.
- * Використовується, лише коли наш HLS-плеєр не зміг відтворити потік
- * UA-джерела. Плеєр майданчика показує рекламу, але лишається
- * український дубляж — це краще, ніж одразу переходити на глобальний embed.
- */
-const fallbackToUaFrame = () => {
-  const frameUrl = uaIframeFallback
-  if (!frameUrl || !isAllowedUaFrameUrl(frameUrl)) return false
-  uaIframeFallback = null
-  console.warn('[Player] HLS-потік не запустився — показую плеєр майданчика')
-  return showIframe(frameUrl, { timeoutMs: 7000 })
-}
-
 // ── HLS Stream Loader ────────────────────────────────────────────
 const playHlsStream = async (m3u8Url) => {
   const generation = loadGeneration
   const video = videoRef.value
 
-  removeIframe()
   isHlsMode.value = false
   destroyHls()
   clearRetryTimer()
@@ -1619,7 +1279,7 @@ const playHlsStream = async (m3u8Url) => {
         videoRef.value.play().catch(err => {
           if (generation !== loadGeneration) return
           // NotAllowedError — це автозапуск, а не поламка потоку: показуємо
-          // кнопку «натисніть» і НЕ відкатуємось на рекламний iframe.
+          // кнопку «натисніть» і НЕ перемикаємо джерело.
           if (handleAutoplayBlocked(err, generation)) return
           console.warn('[Player] Autoplay error:', sanitizeLog(err?.message || err))
           handleStreamFailure()
@@ -1651,7 +1311,7 @@ const playHlsStream = async (m3u8Url) => {
 
         // Ліміт спроб — інакше HLS.js може ретраїти вічно (вічний спінер)
         if (hlsRetryCount >= MAX_HLS_RETRIES) {
-          console.warn('[Player] HLS retries exhausted → fallback')
+          console.warn('[Player] HLS retries exhausted → next source')
           handleStreamFailure()
           return
         }
@@ -1693,9 +1353,8 @@ const playHlsStream = async (m3u8Url) => {
     }
 
     // Ні hls.js, ні нативний HLS — джерело не відтворити.
-    isBuffering.value = false
     clearStreamWatchdog()
-    fallbackToGlobal()
+    tryNextSource()
   } catch (err) {
     if (generation !== loadGeneration) return
     console.warn('[Player] Не вдалося завантажити HLS-плеєр:', sanitizeLog(err?.message || err))
@@ -1704,10 +1363,17 @@ const playHlsStream = async (m3u8Url) => {
 }
 
 // ── Unified Source Loader ───────────────────────────────────────
-const loadSource = async (srcId) => {
-  // Нове «покоління» — усі попередні async-операції стають неактуальними
+// ── Resolver-based Source Loader ─────────────────────────────────
+// Джерела приходять ТІЛЬКИ з /api/stream/resolve. Сервер підписує кожен
+// relay-URL; жодного embed/iframe-шляху відтворення більше немає.
+let resolveController = null
+const loadSources = async () => {
+  // Нове «покоління» — усі попередні async-операції стають неактуальними.
   const generation = ++loadGeneration
-  currentSource.value = srcId
+  resolveController?.abort()
+  resolveController = new AbortController()
+
+  currentSource.value = ''
   hasStarted.value    = true
   isBuffering.value   = true
   hlsRetryCount       = 0
@@ -1715,25 +1381,23 @@ const loadSource = async (srcId) => {
   touchStreamActivity()
   clearRetryTimer()
   clearFallbackTimer()
-  clearIframeLoadTimer()
+  clearStreamWatchdog()
 
-  // Одразу зупиняємо попередній renderer. Інакше старий HLS/iframe
-  // продовжував би відтворення під час очікування нового UA-пошуку.
-  isHlsMode.value = false
+  // Зупиняємо попередній renderer до нового запиту: старий потік не має
+  // грати під час очікування відповіді resolver'а.
   destroyHls()
-  removeIframe()
+  isHlsMode.value = false
+  noSourceMessage.value = ''
+  sourceList.value = []
 
   // Нова медіа-сесія → новий <video>-елемент (через :key). Запізнілі
-  // нативні події старого елемента (error/canplay/playing) тоді не можуть
-  // зламати новий потік. nextTick() потрібен, щоб videoRef вказав на
-  // новий елемент до роботи з ним.
+  // нативні події старого елемента не можуть зламати новий потік.
   mediaGeneration.value++
   pendingUserPlay.value = false
   qualities.value = ['Auto']
   selectedQuality.value = 'Auto'
   openMenu.value = null
-  // Нова медіа-сесія — новий таймлайн. Без скиду старий прогрес
-  // миготить на новому джерелі до першого timeupdate.
+  // Нова медіа-сесія — новий таймлайн.
   currentTime.value = 0
   duration.value = 0
   bufferPercent.value = 0
@@ -1742,116 +1406,84 @@ const loadSource = async (srcId) => {
   await nextTick()
   if (generation !== loadGeneration) return
 
-  const isUaSource = srcId === 'ua_stream'
+  const url = new URL(RESOLVE_PATH, RELAY_ORIGIN)
+  url.searchParams.set('tmdbId', String(props.tmdbId))
+  url.searchParams.set('type', props.type)
+  if (props.title) url.searchParams.set('title', props.title)
+  if (props.originalTitle) url.searchParams.set('orig', props.originalTitle)
+  if (props.year) url.searchParams.set('year', String(props.year))
+  if (props.season) url.searchParams.set('season', String(props.season))
+  if (props.episode) url.searchParams.set('episode', String(props.episode))
 
-  // Під час пошуку українського дубляжу watchdog НЕ вмикаємо: сам пошук
-  // може тривати довше за 30 с. Своє таймаут-величину (UA_REQUEST_TIMEOUT_MS)
-  // має UA-запит, а для вже відтворюваного HLS — startStreamWatchdog().
-
-  if (isUaSource) {
-    loaderText.value = 'Пошук українського дубляжу...'
-    try {
-      // Якщо пошук уже завершився без результату, НЕ запускаємо ще один
-      // дорогий запит автоматично. Повтор доступний лише через явну кнопку.
-      if (!lastUaData.value && !uaChecked.value) {
-        await checkUaStream()
+  try {
+    const res = await fetch(url.href, { signal: resolveController.signal })
+    if (!res.ok) {
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('Retry-After') || '1')
+        const waitMs = Math.max(1000, retryAfter * 1000)
+        loaderText.value = `Забагато запитів, повтор через ${retryAfter} с...`
+        await new Promise(r => setTimeout(r, waitMs))
+        if (generation !== loadGeneration) return
+        // Повторний запит після бекоффу
+        const res2 = await fetch(url.href, { signal: resolveController.signal })
+        if (!res2.ok) throw new Error(`HTTP ${res2.status}`)
+        return processResponse(res2)
       }
+      throw new Error(`HTTP ${res.status}`)
+    }
+    return processResponse(res)
 
-      // Поки чекали відповідь, користувач/watchdog могли вже змінити
-      // джерело або фільм — тоді цей результат більше не актуальний.
+    async function processResponse(res) {
+      const data = await res.json()
       if (generation !== loadGeneration) return
-
-      const data = lastUaData.value
-      if (data) {
-        selectedAudio.value = data.language || 'Українська (Дубляж)'
-        // releaseQuality — підтверджений бейдж релізу; selectedQuality —
-        // окремий рівень ABR самого HLS («Auto», «720p»…). Не змішуємо їх.
-        releaseQuality.value = data.qualityBadge || data.quality || ''
-
-        // ⚠️ ВАЖЛИВО: сторонні плеєри майданчика (zetvideo/ashdi/hdvbua)
-        // вбудовують РЕКЛАМУ перед відео. Тому ми НЕ показуємо їхній
-        // iframe, а граємо той самий потік УСІМ СВОЇМ HLS-плеєром —
-        // без реклами, з власними контролами та перемиканням якості.
-        if (data.hlsUrl && isAllowedHlsUrl(data.hlsUrl)) {
-          uaIframeFallback = data.ashdiIframe || data.iframeUrl || data.hdvbIframe || null
-          loaderText.value = 'Підключення українського потоку...'
-          playHlsStream(data.hlsUrl)
-          return
-        }
-        if (data.hlsUrl) {
-          console.warn('[Player] HLS-потік з недозволеного домену відхилено')
-        }
-
-        // Потік дістати не вдалося — аварійно показуємо лише плеєр
-        // майданчика з UA-allow-list (а не випадковий сторонній iframe).
-        const frameUrl = data.ashdiIframe || data.iframeUrl || data.hdvbIframe
-        if (frameUrl && isAllowedUaFrameUrl(frameUrl)) {
-          showIframe(frameUrl, { timeoutMs: 7000 })
-          return
-        }
-      }
-
-      if (generation !== loadGeneration) return
-
-      // Дубляж, знайдений у браузері через релей, — останній UA-варіант
-      // перед глобальними джерелами. Мертві сторінки відсіче watchdog.
-      if (uaEmbedUrl.value && isAllowedUaFrameUrl(uaEmbedUrl.value)) {
-        console.warn('[Player] UA embed знайдено в браузері — запускаю його')
-        showIframe(uaEmbedUrl.value, { timeoutMs: 7000 })
+      sourceList.value = normalizeResolvedSources(data)
+      if (!sourceList.value.length) {
+        isBuffering.value = false
+        noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
         return
       }
-
-      console.warn('[Player] Український дубляж не знайдено — перемикаюсь на резервне джерело')
-      loaderText.value = 'Український дубляж не знайдено, перемикаємо на резервне джерело...'
-      fallbackTimer = setTimeout(() => {
-        fallbackTimer = null
-        if (generation !== loadGeneration) return
-        fallbackToGlobal()
-      }, FALLBACK_DELAY_MS)
-    } catch (err) {
-      if (generation !== loadGeneration) return
-      console.warn('[Player] Proxy server error:', sanitizeLog(err?.message || err))
-      fallbackToGlobal()
+      currentSource.value = sourceList.value[0].id
+      const started = await playSource(currentSource.value)
+      if (started === false) {
+        // Перше джерело відхилено перевіркою relay-URL — пробуємо наступне
+        await tryNextSource()
+      }
     }
-    return
-  }
-
-  // Звичайні iframe джерела
-  uaIframeFallback = null
-  releaseQuality.value = ''
-  loaderText.value = 'Підключення джерела...'
-  const url = buildEmbedUrl(srcId, {
-    tmdbId: props.tmdbId,
-    type: props.type,
-    season: props.season,
-    episode: props.episode,
-  })
-  if (!url || !props.tmdbId) {
-    console.warn('[Player] Немає tmdbId або джерело не підтримується:', srcId)
+  } catch (err) {
+    if (generation !== loadGeneration || err?.name === 'AbortError') return
     isBuffering.value = false
-    clearStreamWatchdog()
-    loaderText.value = 'Не вдалося сформувати посилання на джерело'
-    return
+    noSourceMessage.value = 'Не вдалося отримати список джерел'
   }
-  showIframe(url)
 }
 
-const changeSource = (srcId) => {
+// Обираємо джерело ТІЛЬКИ зі списку resolver'а й віддаємо браузеру
+// виключно перевірений підписаний relay-URL.
+const playSource = (id) => {
+  const src = sourceList.value.find(s => s.id === id)
+  if (!src || !isAllowedHlsUrl(src.hlsUrl)) return false
+  currentSource.value = id
+  noSourceMessage.value = ''
+  releaseQuality.value = src.quality
+  selectedAudio.value = src.audioTracks[0] || 'Українська (Дубляж)'
+  // Новий потік — нові ліміти ретраїв, інакше наступне джерело одразу
+  // потрапило б у handleStreamFailure з вичерпаним hlsRetryCount.
+  hlsRetryCount = 0
+  hlsLowestLevelTried = false
+  return playHlsStream(src.hlsUrl)
+}
+
+const changeSource = (id) => {
   openMenu.value = null
-  // Недоступне UA-джерело не запускає повторний дорогий пошук:
-  // результат уже відомий. Повторити можна явною кнопкою «Повторити пошук».
-  const src = availableSources.value.find(s => s.id === srcId)
-  if (src && src.unavailable) {
-    console.warn('[Player] Джерело недоступне:', src.label)
-    loaderText.value = 'Український дубляж не знайдено'
-    return
-  }
-  loadSource(srcId)
+  // Нове джерело — нова медіа-сесія, щоб запізнілі події старого <video>
+  // не зламали новий потік (isCurrentMediaEvent охороняє, але bump — надійніше).
+  mediaGeneration.value++
+  playSource(id)
 }
 
 /**
- * Явний повтор пошуку UA-дубляжу (користувач натиснув «Повторити пошук»).
- * Обходить rate-limit сервера? Ні — сервер сам обмежує частоту.
+ * Явний повтор пошуку (користувач натиснув «Повторити пошук»):
+ * оновлюємо метадані й заново питаємо resolver. Клієнтського пошуку
+ * embed-плеєрів більше немає — rate-limit лишається на сервері.
  */
 const retryUaSearch = async () => {
   openMenu.value = null
@@ -1859,20 +1491,11 @@ const retryUaSearch = async () => {
   lastUaData.value = null
   loaderText.value = 'Повторний пошук українського дубляжу...'
   await checkUaStream(true)
-  // Серверний пошук із IP хостингу часто вертає «не знайдено». Паралельно
-  // пробуємо знайти плеєр у браузері й вбудувати його на сайт.
-  if (!lastUaData.value && !uaEmbedUrl.value) {
-    tryClientUaDiscovery()
-  }
-  // Якщо UA-джерело вже запущене, перезапускаємо його зі свіжим
-  // результатом — інакше кнопка «Повторити» лише міняє напис у меню.
-  if (hasStarted.value && currentSource.value === 'ua_stream' && lastUaData.value) {
-    loadSource('ua_stream')
-  }
+  loadSources()
 }
 
 const startPlayback = () => {
-  loadSource(currentSource.value)
+  loadSources()
   checkResume()
 }
 
@@ -2314,7 +1937,14 @@ watch(
       try { uaController.abort() } catch (e) {}
       uaController = null
     }
+    if (resolveController) {
+      try { resolveController.abort() } catch (e) {}
+      resolveController = null
+    }
     uaPromise = null
+    sourceList.value = []
+    noSourceMessage.value = ''
+    currentSource.value = ''
     hasStarted.value  = false
     isPlaying.value   = false
     isBuffering.value = false
@@ -2332,19 +1962,19 @@ watch(
     releaseQuality.value = ''
     uaChecked.value   = false
     hlsRetryCount     = 0
+    hlsLowestLevelTried = false
     qualities.value    = ['Auto']
     selectedQuality.value = 'Auto'
     clearStreamWatchdog()
     clearRetryTimer()
     clearFallbackTimer()
-    clearIframeLoadTimer()
     destroyHls()
-    removeIframe()
     // Новий <video> для нового фільму — старі нативні події не чіпають
     // новий потік.
     mediaGeneration.value++
     await nextTick()
-    checkUaStream()
+    // UA-пошук тепер виключно через /api/stream/resolve (loadSources),
+    // щоб не витрачати спільний rate-limit двічі на фільм.
   },
   { immediate: true }
 )
@@ -2383,6 +2013,10 @@ onBeforeUnmount(() => {
     try { uaController.abort() } catch (e) {}
     uaController = null
   }
+  if (resolveController) {
+    try { resolveController.abort() } catch (e) {}
+    resolveController = null
+  }
   uaPromise = null
   clearTimeout(hideTimer)
   clearTimeout(osdTimer)
@@ -2391,7 +2025,6 @@ onBeforeUnmount(() => {
   clearStreamWatchdog()
   clearRetryTimer()
   clearFallbackTimer()
-  clearIframeLoadTimer()
   if (docClickHandler) document.removeEventListener('click', docClickHandler)
   if (fullscreenHandler) {
     document.removeEventListener('fullscreenchange', fullscreenHandler)
@@ -2401,7 +2034,6 @@ onBeforeUnmount(() => {
   if (pageHideHandler) window.removeEventListener('pagehide', pageHideHandler)
   clearLiveSession()
   destroyHls()
-  removeIframe()
 })
 </script>
 
@@ -2578,6 +2210,22 @@ onBeforeUnmount(() => {
 .ua-fallback__retry {
   background: rgba(255, 204, 0, 0.18);
   border-color: #ffcc00;
+}
+
+/* Немає джерела без реклами — закриваємо відео чесним повідомленням */
+.lampa-no-source {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  color: #e2e8f0;
+  background: rgba(0, 0, 0, 0.85);
+  padding: 1rem;
+  text-align: center;
 }
 
 /* ================= LAMPA PLAYER INFO (TOP) ================= */
@@ -3012,59 +2660,6 @@ onBeforeUnmount(() => {
 }
 
 /* ══════════════════════════════════════════════
-   IFRAME TOPBAR — мінімальна панель поверх iframe
-   ══════════════════════════════════════════════ */
-.iframe-topbar {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  z-index: 15;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.65rem 1rem;
-  background: linear-gradient(to bottom, rgba(0,0,0,0.75) 0%, transparent 100%);
-  opacity: 0;
-  transform: translateY(-8px);
-  transition: opacity 0.25s ease, transform 0.25s ease;
-  pointer-events: none;
-}
-.iframe-topbar.topbar--visible {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-.iframe-topbar__title {
-  flex: 1;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 4px rgba(0,0,0,0.9);
-}
-.iframe-src-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 260px;
-  background: rgba(0,0,0,0.65);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255,255,255,0.2);
-  color: #ffcc00;
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 0.35rem 0.8rem;
-  border-radius: 9999px;
-  cursor: pointer;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.iframe-src-btn:hover { background: rgba(255,204,0,0.25); }
-.lampa-menu--top { bottom: auto; top: calc(100% + 0.5rem); right: 0; }
-
-/* ══════════════════════════════════════════════
    PRE-SOURCE BAR — вибір джерела до запуску
    ══════════════════════════════════════════════ */
 .pre-source-bar {
@@ -3107,14 +2702,14 @@ onBeforeUnmount(() => {
 
 /* Видимий фокус для всіх інтерактивних елементів плеєра. */
 .player-panel__quality:focus-visible,
+.player-panel__quality:focus-visible,
 .player-panel__source:focus-visible,
 .player-panel__timeline:focus-visible,
 .player-panel__playpause:focus-visible,
 .lampa-btn:focus-visible,
 .lampa-btn-icon:focus-visible,
 .lampa-menu__item:focus-visible,
-.pre-src-btn:focus-visible,
-.iframe-src-btn:focus-visible {
+.pre-src-btn:focus-visible {
   outline: 2px solid #ffcc00;
   outline-offset: 2px;
 }

@@ -5,6 +5,7 @@
 
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
 
 const {
   app,
@@ -18,6 +19,7 @@ const {
   hostAllowed,
   extractHlsUrl,
   buildHlsProxyUrl,
+  buildClientSource,
   rewriteHlsManifest,
   signHlsTarget,
   verifyHlsTargetSignature,
@@ -691,4 +693,163 @@ test('sanitizeLog прибирає керуючі символи (log forging)',
   // ESC (0x1B) теж керуючий — замінюється пробілом
   assert.equal(sanitizeLog('a[31mred'), 'a [31mred')
   assert.ok(sanitizeLog('x'.repeat(500)).length <= 120)
+})
+
+// ─── GET /api/stream/resolve ───────────────────────────────────────
+test('GET /api/stream/resolve без tmdbId повертає 400', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  const res = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?type=movie`)
+  assert.equal(res.status, 400)
+})
+
+// Без title/orig і без UAFILMS_CORE_ORIGIN маршрут не робить жодного
+// upstream-запиту — тест не залежить від зовнішньої мережі.
+test('GET /api/stream/resolve з валідним tmdbId повертає 200 та масив sources', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  const res = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?tmdbId=603&type=movie`)
+  const body = await res.json()
+  assert.equal(res.status, 200)
+  assert.ok(Array.isArray(body.sources))
+})
+
+test('buildClientSource віддає лише підписані same-origin /api/hls URL без сирих полів', () => {
+  const origin = 'https://app.example'
+  const internal = [
+    { id: 'core_0', label: 'Core', upstreamUrl: 'https://hdvbua.pro/v/stream.m3u8', quality: '1080p', audioTracks: ['Українська'], provider: 'Core', uaPreferred: true },
+    { id: 'ua_stream', label: 'UA', upstreamUrl: 'https://ashdi.vip/x/stream.m3u8', quality: '720p', audioTracks: ['Українська'], provider: 'UA' },
+  ]
+  const clients = internal.map(src => buildClientSource(src, origin))
+  assert.equal(clients.length, 2)
+  for (const out of clients) {
+    assert.ok(!('upstreamUrl' in out))
+    assert.ok(!('uaPreferred' in out))
+    const parsed = new URL(out.hlsUrl)
+    assert.equal(parsed.origin, origin)
+    assert.equal(parsed.pathname, '/api/hls')
+    const target = parsed.searchParams.get('url')
+    const sig = parsed.searchParams.get('sig')
+    assert.ok(target && /\.m3u8(\?|$)/i.test(target))
+    assert.match(sig, /^[a-f0-9]{64}$/)
+    assert.equal(verifyHlsTargetSignature(target, sig), true)
+  }
+})
+
+test('buildClientSource не додає довіри хостам поза allow-list', () => {
+  const origin = 'https://app.example'
+  assert.equal(buildClientSource({ upstreamUrl: 'https://evil.example/v/stream.m3u8' }, origin), null)
+  assert.equal(buildClientSource({ upstreamUrl: 'http://ashdi.vip/v/stream.m3u8' }, origin), null)
+  assert.equal(buildClientSource({ upstreamUrl: 'https://ashdi.vip:8443/v/stream.m3u8' }, origin), null)
+  assert.equal(buildClientSource(null, origin), null)
+})
+
+test('GET /api/stream/resolve не дозволяє query-параметрам додати довірений хост', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  const q = new URLSearchParams({
+    tmdbId: '603',
+    type: 'movie',
+    coreOrigin: 'https://evil.example',
+    url: 'https://evil.example/v/stream.m3u8',
+  })
+  const res = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?${q}`)
+  const body = await res.json()
+  assert.equal(res.status, 200)
+  assert.ok(Array.isArray(body.sources))
+  assert.equal(body.sources.length, 0)
+  const text = JSON.stringify(body)
+  assert.ok(!text.includes('evil.example'))
+  assert.ok(!text.includes('upstreamUrl'))
+  assert.ok(!text.includes('uaPreferred'))
+})
+
+// Core-гілку перевіряємо в окремому процесі: CORE_ORIGIN читається з env
+// при require, а core-запит підміняємо локальним моком — жодного виходу
+// у зовнішню мережу. Другий source з чужого хоста має бути відсіяний.
+test('GET /api/stream/resolve віддає підписані core-джерела без сирих URL', async () => {
+  const serverPath = require.resolve('../server')
+  const childScript = `
+    delete process.env.PUBLIC_URL
+    process.env.UAFILMS_CORE_ORIGIN = 'https://core.example'
+    const path = require('node:path')
+    const payload = { sources: [
+      { id: 'c1', url: 'https://core.example/v/stream.m3u8', provider: { name: 'Core' },
+        quality: '1080p', audioTracks: ['Українська (Офіційний дубляж)'] },
+      { id: 'c2', url: 'https://evil.example/v/stream.m3u8', provider: { name: 'Evil' },
+        quality: '720p', audioTracks: [] },
+    ] }
+    // server.js використовує node-fetch (не global fetch) — підміняємо
+    // модуль через require.cache, поки server.js ще не завантажено.
+    const nfPath = require.resolve('node-fetch', { paths: [path.dirname(${JSON.stringify(serverPath)})] })
+    const realFetch = require(nfPath)
+    const mockFetch = async (input, init) => {
+      if (String(input).indexOf('/v1/movies/603') !== -1) {
+        return { ok: true, json: async () => payload }
+      }
+      return realFetch(input, init)
+    }
+    require.cache[nfPath] = { id: nfPath, filename: nfPath, loaded: true, exports: mockFetch, children: [], paths: [] }
+    const { app, verifyHlsTargetSignature } = require(${JSON.stringify(serverPath)})
+    const server = app.listen(0, '127.0.0.1', async () => {
+      const base = 'http://127.0.0.1:' + server.address().port
+      try {
+        const res = await fetch(base + '/api/stream/resolve?tmdbId=603&type=movie')
+        const out = await res.json()
+        // Підпис перевіряємо в тому ж процесі, де живе HMAC-секрет.
+        const checks = out.sources.map(src => {
+          const u = new URL(src.hlsUrl)
+          const target = u.searchParams.get('url')
+          const sig = u.searchParams.get('sig')
+          return {
+            origin: u.origin,
+            pathname: u.pathname,
+            targetIsM3u8: String(target).indexOf('.m3u8') !== -1,
+            sigFormat: typeof sig === 'string' && sig.length === 64 && /^[0-9a-f]+$/.test(sig),
+            sigValid: verifyHlsTargetSignature(target, sig),
+            hasUpstream: Object.prototype.hasOwnProperty.call(src, 'upstreamUrl'),
+            hasUaPreferred: Object.prototype.hasOwnProperty.call(src, 'uaPreferred'),
+          }
+        })
+        process.stdout.write(JSON.stringify({ base, body: out, checks }))
+      } catch (err) {
+        process.stdout.write(JSON.stringify({ base, error: String((err && err.stack) || err) }))
+      } finally {
+        server.close(() => process.exit(0))
+      }
+    })
+  `
+  const child = spawn(process.execPath, ['-e', childScript], { stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
+  child.stdout.on('data', chunk => { stdout += chunk })
+  child.stderr.on('data', chunk => { stderr += chunk })
+  const code = await new Promise(resolve => child.on('close', resolve))
+  assert.equal(code, 0, stderr)
+
+  const { base, body, checks, error } = JSON.parse(stdout)
+  assert.ok(!error, error || '')
+  assert.equal(body.success, true)
+  assert.equal(body.sources.length, 1)
+  assert.equal(checks.length, 1)
+  for (const check of checks) {
+    assert.equal(check.origin, base)
+    assert.equal(check.pathname, '/api/hls')
+    assert.equal(check.targetIsM3u8, true)
+    assert.equal(check.sigFormat, true)
+    assert.equal(check.sigValid, true)
+    assert.equal(check.hasUpstream, false)
+    assert.equal(check.hasUaPreferred, false)
+  }
+})
+
+// Останній тест: спільний ліміт 10/хв поширюється і на /resolve.
+// Кожен запит має унікальний tmdbId, щоб не потрапити в кеш.
+test('GET /api/stream/resolve підлягає спільному rate-limit 10/хв', async (t) => {
+  const { port } = (await startTestServer(t)).address()
+  let last
+  for (let i = 0; i < 11; i++) {
+    last = await fetch(`http://127.0.0.1:${port}/api/stream/resolve?tmdbId=${700000 + i}&type=movie`)
+  }
+  assert.equal(last.status, 429)
+  assert.ok(Number(last.headers.get('Retry-After')) >= 1)
 })

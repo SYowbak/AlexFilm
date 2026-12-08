@@ -10,3 +10,19 @@ services:
     envVars:
       - key: TMDB_API_KEY
         value: 0aae6e08fea10578e99f3da447ac2fcb
+      - key: UAFILMS_CORE_ORIGIN
+        sync: false
+      - key: VITE_UAFILMS_CORE_HOST
+        sync: false
+
+  - type: web
+    name: uafilms-core
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: cd uafilms-core && npm install && npm run build
+    startCommand: cd uafilms-core && npm start
+    healthCheckPath: /api
+    envVars:
+      - key: TMDB_TOKEN
+        sync: false

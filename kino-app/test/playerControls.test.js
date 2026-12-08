@@ -14,6 +14,7 @@ import {
   clampSeek,
   nextPlaybackRate,
   normalizeAudioTracks,
+  normalizeResolvedSources,
 } from '../src/lib/playerControls.js'
 
 const hlsState = { hasStarted: true, isHlsMode: true, menuOpen: false }
@@ -151,4 +152,33 @@ test('normalizeAudioTracks має запасні підписи і не пада
     { id: 0, label: 'uk', lang: 'uk' },
     { id: 1, label: 'Доріжка 2', lang: '' },
   ])
+})
+
+// ─── normalizeResolvedSources ─────────────────────────────────────
+
+test('normalizeResolvedSources приймає лише підписані relay-URL', () => {
+  const out = normalizeResolvedSources({ sources: [
+    { id: 'ua_stream', label: 'UA', hlsUrl: '/api/hls?url=x&sig=y' },
+    { id: 'bad', label: 'Bad', hlsUrl: 'https://evil.tld/x.m3u8' },
+  ] })
+  assert.equal(out.length, 1)
+  assert.equal(out[0].id, 'ua_stream')
+})
+
+test('normalizeResolvedSources приймає абсолютний same-origin /api/hls URL, який віддає сервер', () => {
+  const out = normalizeResolvedSources({ sources: [
+    { id: 'core_0', label: 'Core', hlsUrl: 'https://app.example/api/hls?url=https%3A%2F%2Fhdvbua.pro%2Fx.m3u8&sig=abc', quality: '1080p', audioTracks: ['Українська'] },
+  ] })
+  assert.equal(out.length, 1)
+  assert.deepEqual(out[0], {
+    id: 'core_0', label: 'Core',
+    hlsUrl: 'https://app.example/api/hls?url=https%3A%2F%2Fhdvbua.pro%2Fx.m3u8&sig=abc',
+    quality: '1080p', audioTracks: ['Українська'],
+  })
+})
+
+test('normalizeResolvedSources відкидає порожню або пошкоджену відповідь', () => {
+  assert.deepEqual(normalizeResolvedSources(null), [])
+  assert.deepEqual(normalizeResolvedSources({}), [])
+  assert.deepEqual(normalizeResolvedSources({ sources: [null, {}, { id: 1, label: 'X', hlsUrl: '/api/hls?url=x&sig=y' }] }), [])
 })

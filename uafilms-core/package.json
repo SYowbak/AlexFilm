@@ -1,0 +1,50 @@
+{
+  "name": "core",
+  "version": "1.0.0",
+  "description": "uafilms backend rewrite",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "build:lampa": "tsx scripts/build-lampa.ts",
+    "build": "tsc && npm run build:lampa",
+    "build:web": "npm --prefix web run build",
+    "build:all": "npm run build && npm run build:web",
+    "start": "node dist/api/server.js",
+    "dev": "tsx watch --env-file=.env src/api/server.ts",
+    "test": "tsx"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uafilms/core.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/uafilms/core/issues"
+  },
+  "homepage": "https://github.com/uafilms/core#readme",
+  "dependencies": {
+    "@hono/node-server": "^2.1.1",
+    "axios": "^1.20.0",
+    "better-sqlite3": "^13.0.3",
+    "cheerio": "^1.2.0",
+    "dotenv": "^18.0.2",
+    "esbuild": "^0.25.0",
+    "hono": "^4.13.8",
+    "https-proxy-agent": "^9.1.0",
+    "socks-proxy-agent": "^10.1.0",
+    "webcrack": "^2.16.0",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.2",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

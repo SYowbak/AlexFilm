@@ -1,0 +1,1640 @@
+/* =========================================================
+   MATERIAL YOU (M3) VIDEO.JS THEME WITH BEERCSS ISOLATION
+   ========================================================= */
+
+@import 'video.js/dist/video-js.css';
+@import 'videojs-mobile-ui/dist/videojs-mobile-ui.css';
+
+:root {
+  --vjs-primary: var(--primary, #a8c7fa);
+  --vjs-on-primary: var(--on-primary, #062e6f);
+  --vjs-surface: var(--surface-container, #1d2024);
+  --vjs-surface-high: var(--surface-container-high, #282a2f);
+  --vjs-on-surface: #e2e2e9;
+  --vjs-on-surface-variant: #c4c6d0;
+  --vjs-outline-variant: rgba(255, 255, 255, 0.1);
+}
+
+/* === PLAYER CONTAINER === */
+.player-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 16px;
+  background: black;
+  overflow: hidden;
+}
+
+/* === VIDEO.JS BASE === */
+.video-js {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  background: black;
+  font-family: Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  user-select: none;
+  /* Container query context: settings menu adapts to player height */
+  container-name: vjs-player;
+  container-type: size;
+}
+
+/* =========================================================
+   ISOLATE VIDEO.JS FROM BEERCSS GLOBAL BUTTON & ICON STYLES
+   ========================================================= */
+
+/* Ensure VideoJS font is strictly used on all Video.js icon elements */
+.video-js .vjs-icon-placeholder,
+.video-js .vjs-icon-placeholder:before,
+.video-js [class^="vjs-icon-"]:before,
+.video-js [class*=" vjs-icon-"]:before {
+  font-family: VideoJS !important;
+  font-weight: normal !important;
+  font-style: normal !important;
+  font-variant: normal !important;
+  text-transform: none !important;
+  speak: never;
+}
+
+/* Prevent global `i` tag style (index.css / BeerCSS) from overriding VideoJS icons */
+.video-js .vjs-control-bar i:not(.material-symbols-rounded),
+.video-js .vjs-menu i:not(.material-symbols-rounded) {
+  font-family: VideoJS !important;
+  font-style: normal !important;
+  font-feature-settings: normal !important;
+}
+
+/* Isolate vjs-slider from BeerCSS range/input overrides */
+.video-js .vjs-slider {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background: rgba(255, 255, 255, 0.2) !important;
+  border: none !important;
+  border-radius: 9999px !important;
+  outline: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  cursor: pointer !important;
+}
+
+/* Reset all button properties overridden by BeerCSS.
+   Custom overlay buttons are excluded via :where() so the selector keeps its
+   original low specificity (otherwise it overrides the control bar sizing). */
+.video-js button:not(:where(.vjs-skip-segment-btn, .vjs-next-btn-cancel, .vjs-next-btn-play, .vjs-skip-notice-undo)),
+.video-js .vjs-button,
+.video-js .vjs-control {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  box-sizing: border-box !important;
+  font-size: 14px !important;
+  gap: 0 !important;
+  border-radius: 12px !important;
+  color: var(--vjs-on-surface-variant) !important;
+  overflow: visible !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  text-transform: none !important;
+  line-height: normal !important;
+}
+
+/* Strip BeerCSS wave and other pseudo-elements from all Video.js controls and sub-elements */
+.video-js button::after,
+.video-js button::before,
+.video-js .vjs-button::after,
+.video-js .vjs-button::before,
+.video-js .vjs-control::after,
+.video-js .vjs-control::before,
+.video-js .vjs-time-control::after,
+.video-js .vjs-time-control::before,
+.video-js .vjs-time-divider::after,
+.video-js .vjs-time-divider::before,
+.video-js .vjs-time-divider div::after,
+.video-js .vjs-time-divider div::before,
+.video-js .vjs-time-divider span::after,
+.video-js .vjs-time-divider span::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* Reset BeerCSS [class*=divider] global pollution on VideoJS time divider */
+.video-js .vjs-time-divider,
+.video-js [class*="vjs-time-divider"] {
+  all: unset !important;
+  box-sizing: border-box !important;
+}
+
+/* Screen reader text visually hidden */
+.video-js .vjs-control-text {
+  border: 0 !important;
+  clip: rect(0 0 0 0) !important;
+  height: 1px !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  position: absolute !important;
+  width: 1px !important;
+}
+
+/* === BIG PLAY BUTTON === */
+.video-js .vjs-big-play-button {
+  position: absolute !important;
+  left: 50% !important;
+  top: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  width: 80px !important;
+  height: 80px !important;
+  border-radius: 50% !important;
+  border: none !important;
+  background: var(--vjs-surface-high, #282a2f) !important;
+  background-color: var(--vjs-surface-high, #282a2f) !important;
+  color: var(--vjs-primary, #a8c7fa) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 5 !important;
+  cursor: pointer !important;
+  transition: transform 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.2s, color 0.2s !important;
+}
+
+.video-js .vjs-big-play-button:hover {
+  background: var(--vjs-primary, #a8c7fa) !important;
+  background-color: var(--vjs-primary, #a8c7fa) !important;
+  color: var(--vjs-on-primary, #062e6f) !important;
+  transform: translate(-50%, -50%) scale(1.08) !important;
+}
+
+.video-js .vjs-big-play-button .vjs-icon-placeholder:before {
+  font-family: VideoJS !important;
+  font-size: 46px !important;
+  line-height: 1 !important;
+  width: auto !important;
+  height: auto !important;
+  position: relative !important;
+  top: 3px !important;
+  left: 3px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.video-js.vjs-has-started .vjs-big-play-button {
+  display: none !important;
+}
+
+.video-js.vjs-paused.vjs-has-started .vjs-big-play-button {
+  display: flex !important;
+  opacity: 1 !important;
+}
+
+/* === CONTROL BAR === */
+.video-js .vjs-control-bar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: auto;
+  height: 54px;
+  background: rgba(29, 32, 36, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 16px;
+  border: 1px solid var(--vjs-outline-variant);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  z-index: 20;
+  transition: opacity 0.25s cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Hide control bar before playback starts */
+.video-js:not(.vjs-has-started) .vjs-control-bar {
+  display: none !important;
+}
+
+.video-js.vjs-user-inactive.vjs-playing .vjs-control-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video-js.vjs-user-active .vjs-control-bar,
+.video-js.vjs-paused .vjs-control-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* === SUBTITLES === */
+/* Панель керування (16px знизу + 54px висоти) перекриває субтитри, тож коли
+   вона видима — піднімаємо доріжку над нею. Коли панель зникає, субтитри
+   повертаються вниз, але не одразу, а після того як вона повністю згасне
+   (transition-delay = тривалість fade-out панелі). */
+.video-js .vjs-text-track-display {
+  bottom: 30px !important;
+  transition: bottom 0.3s cubic-bezier(0.2, 0, 0, 1) 0.3s;
+}
+
+.video-js.vjs-user-active .vjs-text-track-display,
+.video-js.vjs-paused.vjs-has-started .vjs-text-track-display {
+  bottom: 86px !important;
+  transition: bottom 0.22s cubic-bezier(0.2, 0, 0, 1) 0s;
+}
+
+/* Control buttons inside bar */
+.video-js .vjs-control-bar .vjs-button {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 12px !important;
+  color: var(--vjs-on-surface-variant) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  transition: color 0.15s, background-color 0.15s;
+  flex-shrink: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.video-js .vjs-control-bar .vjs-button:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #fff !important;
+}
+
+/* Control bar icon placeholder */
+.video-js .vjs-control-bar .vjs-icon-placeholder {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 100% !important;
+  position: static !important;
+}
+
+.video-js .vjs-control-bar .vjs-icon-placeholder:before {
+  font-family: VideoJS !important;
+  font-size: 22px !important;
+  line-height: 1 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 22px !important;
+  height: 22px !important;
+  flex-shrink: 0 !important;
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+}
+
+/* Custom BeerSettingsButton with Material Symbols */
+.video-js .vjs-settings-btn {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.video-js .vjs-settings-btn .material-symbols-rounded {
+  font-family: "Material Symbols Rounded" !important;
+  font-size: 22px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: var(--vjs-on-surface-variant) !important;
+  pointer-events: none !important;
+}
+
+.video-js .vjs-settings-btn:hover .material-symbols-rounded {
+  color: #fff !important;
+}
+
+/* Play toggle button */
+.video-js .vjs-play-control {
+  margin-right: 8px !important;
+  flex-shrink: 0 !important;
+}
+
+/* Volume Panel */
+.video-js .vjs-volume-panel,
+.video-js .vjs-control-bar .vjs-volume-panel {
+  display: flex !important;
+  align-items: center !important;
+  width: auto !important;
+  max-width: none !important;
+  flex-shrink: 0 !important;
+  margin-right: 6px !important;
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+.video-js .vjs-mute-control {
+  width: 40px !important;
+  height: 40px !important;
+  flex-shrink: 0 !important;
+}
+
+.video-js .vjs-volume-control,
+.video-js .vjs-volume-panel .vjs-volume-control,
+.video-js .vjs-volume-panel .vjs-volume-control.vjs-volume-horizontal {
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition: width 0.2s cubic-bezier(0.2, 0, 0, 1), opacity 0.2s cubic-bezier(0.2, 0, 0, 1), visibility 0.2s ease !important;
+  overflow: hidden !important;
+  display: flex !important;
+  align-items: center !important;
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+  height: 40px !important;
+  margin: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+.video-js .vjs-volume-panel:hover .vjs-volume-control,
+.video-js .vjs-volume-panel.vjs-slider-active .vjs-volume-control,
+.video-js .vjs-volume-panel.vjs-hover .vjs-volume-control {
+  width: 72px !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+.video-js .vjs-volume-bar,
+.video-js .vjs-volume-bar.vjs-slider-horizontal {
+  height: 4px !important;
+  width: auto !important;
+  flex: 1 1 auto !important;
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-radius: 9999px !important;
+  margin: 0 6px !important;
+  cursor: pointer !important;
+}
+
+.video-js .vjs-volume-level {
+  background: var(--vjs-primary) !important;
+  height: 100% !important;
+  border-radius: 9999px !important;
+}
+
+/* Progress Control */
+.video-js .vjs-progress-control {
+  flex: 1 1 auto !important;
+  min-width: 60px !important;
+  display: flex !important;
+  align-items: center !important;
+  margin-left: 14px !important;
+  margin-right: 10px !important;
+  position: relative !important;
+  height: 40px !important;
+  font-size: 14px !important;
+  touch-action: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+
+.video-js .vjs-progress-holder,
+.video-js .vjs-progress-control:hover .vjs-progress-holder,
+.video-js.vjs-scrubbing.vjs-touch-enabled .vjs-progress-control .vjs-progress-holder {
+  font-size: 14px !important;
+}
+
+.video-js .vjs-progress-holder {
+  height: 4px !important;
+  min-height: 4px !important;
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-radius: 9999px !important;
+  width: 100% !important;
+  margin: 0 !important;
+  cursor: pointer !important;
+  transition: height 0.15s ease !important;
+  padding: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  position: relative !important;
+  display: block !important;
+  touch-action: none !important;
+}
+
+/* Збільшена зона тачу (36px) для зручного перемотування пальцем на планшетах і смартфонах */
+.video-js .vjs-progress-holder:after {
+  content: "";
+  position: absolute;
+  top: -16px;
+  bottom: -16px;
+  left: 0;
+  right: 0;
+  background: transparent;
+  z-index: 10;
+}
+
+.video-js .vjs-progress-control:hover .vjs-progress-holder,
+.video-js.vjs-touch-enabled .vjs-progress-holder,
+.video-js.vjs-scrubbing .vjs-progress-holder {
+  height: 6px !important;
+  min-height: 6px !important;
+}
+
+.video-js .vjs-play-progress {
+  background: var(--vjs-primary) !important;
+  border-radius: 9999px !important;
+  height: 100% !important;
+  z-index: auto !important;
+  touch-action: none !important;
+}
+
+.video-js .vjs-load-progress {
+  background: rgba(255, 255, 255, 0.15) !important;
+  border-radius: 9999px !important;
+}
+
+.video-js .vjs-load-progress div {
+  background: rgba(255, 255, 255, 0.15) !important;
+}
+
+.video-js .vjs-play-progress:before {
+  content: "";
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  margin-top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--vjs-primary);
+  transform: scale(0);
+  transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  z-index: 20 !important;
+  pointer-events: none;
+}
+
+.video-js .vjs-progress-control:hover .vjs-play-progress:before,
+.video-js.vjs-touch-enabled .vjs-play-progress:before,
+.video-js.vjs-scrubbing .vjs-play-progress:before {
+  transform: scale(1.3) !important;
+}
+
+/* На сенсорних пристроях (iPad, iPhone, планшети) повзунок завжди видимий */
+@media (hover: none), (pointer: coarse) {
+  .video-js .vjs-progress-holder {
+    height: 6px !important;
+    min-height: 6px !important;
+  }
+  .video-js .vjs-play-progress:before {
+    transform: scale(1.2) !important;
+  }
+}
+
+/* Time Display */
+.video-js .vjs-time-control,
+.video-js .vjs-control-bar .vjs-time-control {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 40px !important;
+  line-height: 40px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  min-width: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  color: var(--vjs-on-surface-variant) !important;
+  box-sizing: border-box !important;
+  cursor: default !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.video-js .vjs-control-bar .vjs-time-control:hover {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.video-js .vjs-current-time,
+.video-js .vjs-control-bar .vjs-current-time {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  min-width: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  letter-spacing: 0.5px !important;
+}
+
+.video-js .vjs-duration,
+.video-js .vjs-control-bar .vjs-duration {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  min-width: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  letter-spacing: 0.5px !important;
+}
+
+.video-js .vjs-current-time-display,
+.video-js .vjs-duration-display,
+.video-js .vjs-control-bar .vjs-current-time-display,
+.video-js .vjs-control-bar .vjs-duration-display {
+  display: inline !important;
+  line-height: 1 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  width: auto !important;
+}
+
+.video-js .vjs-time-divider,
+.video-js .vjs-control-bar .vjs-time-divider,
+.video-js [class*="vjs-time-divider"] {
+  all: unset !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  height: 40px !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  font-family: Roboto, Arial, sans-serif !important;
+  font-size: 13px !important;
+  color: var(--vjs-on-surface-variant) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  line-height: 1 !important;
+}
+
+.video-js .vjs-time-divider div,
+.video-js .vjs-time-divider span,
+.video-js .vjs-control-bar .vjs-time-divider div,
+.video-js .vjs-control-bar .vjs-time-divider span {
+  display: inline-block !important;
+  font-family: Roboto, Arial, sans-serif !important;
+  font-size: 13px !important;
+  color: var(--vjs-on-surface-variant) !important;
+  line-height: 1 !important;
+  font-weight: normal !important;
+  font-style: normal !important;
+  font-feature-settings: normal !important;
+  speak: auto !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.video-js .vjs-remaining-time {
+  display: none !important;
+}
+
+/* === SETTINGS MENU OVERLAY === */
+.vjs-settings-menu {
+  position: absolute;
+  bottom: 76px;
+  right: 16px;
+  width: 290px;
+  min-width: 260px;
+  max-width: 340px;
+  max-height: calc(100% - 88px);
+  background: rgba(30, 32, 36, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  z-index: 100 !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--vjs-outline-variant);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  transition: opacity 0.2s cubic-bezier(0.2, 0, 0, 1), transform 0.2s cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: none;
+}
+
+.vjs-settings-menu.vjs-menu-open {
+  opacity: 1 !important;
+  transform: translateY(0) scale(1) !important;
+  pointer-events: auto !important;
+}
+
+.video-js.vjs-user-inactive.vjs-playing .vjs-settings-menu:not(.vjs-menu-open),
+.player-wrapper:has(.video-js.vjs-user-inactive.vjs-playing) .vjs-settings-menu:not(.vjs-menu-open) {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(10px) scale(0.96) !important;
+}
+
+.video-js.vjs-user-inactive.vjs-playing .vjs-settings-menu.vjs-menu-open,
+.player-wrapper:has(.video-js.vjs-user-inactive.vjs-playing) .vjs-settings-menu.vjs-menu-open {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: translateY(0) scale(1) !important;
+}
+
+.vjs-settings-menu.vjs-menu-closing {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+  pointer-events: none;
+}
+
+.vjs-menu-page {
+  animation: vjsPageEnter 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@keyframes vjsPageEnter {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.vjs-menu-page.vjs-page-back {
+  animation: vjsPageBack 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes vjsPageBack {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.vjs-settings-item {
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  border-bottom: 1px solid var(--vjs-outline-variant);
+  transition: background-color 0.15s ease;
+}
+
+.vjs-settings-item:last-child {
+  border-bottom: none;
+}
+
+.vjs-settings-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vjs-settings-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--vjs-on-surface);
+}
+
+.vjs-settings-label span {
+  color: var(--vjs-on-surface);
+  font-family: Roboto, sans-serif;
+}
+
+.vjs-settings-label i {
+  font-size: 20px;
+  color: var(--vjs-on-surface-variant);
+}
+
+.vjs-settings-val {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vjs-primary);
+}
+
+.vjs-submenu-header {
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.04);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--vjs-outline-variant);
+  color: var(--vjs-on-surface);
+  flex-shrink: 0;
+}
+
+.vjs-submenu-header:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vjs-submenu-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  max-height: 240px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.vjs-submenu-option {
+  padding: 10px 18px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--vjs-on-surface);
+  position: relative;
+  transition: background-color 0.15s;
+  border-radius: 8px;
+  margin: 2px 6px;
+}
+
+.vjs-submenu-option:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.vjs-submenu-option.selected {
+  color: var(--vjs-primary);
+  font-weight: 600;
+  background: rgba(168, 199, 250, 0.1);
+}
+
+.vjs-submenu-option.selected:after {
+  content: "✓";
+  position: absolute;
+  right: 16px;
+  font-weight: 700;
+  color: var(--vjs-primary);
+}
+
+/* Бейдж типу доріжки (напр. ASS = стилізовані субтитри) */
+.vjs-submenu-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--vjs-primary);
+  background: rgba(168, 199, 250, 0.16);
+  vertical-align: 1px;
+}
+
+/* Audio Submenu with Studio Logos */
+.vjs-studio-logo-sm {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 1px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.vjs-audio-option {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+}
+
+.vjs-studio-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+  background: #ffffff;
+  padding: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.vjs-audio-text-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  padding-right: 20px;
+}
+
+.vjs-audio-title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+
+.vjs-audio-sub {
+  font-size: 11px;
+  color: var(--vjs-outline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.vjs-audio-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  padding: 2px 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+  color: var(--vjs-on-surface-variant);
+  font-weight: 500;
+  line-height: 1.2;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.vjs-audio-badge-quality {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--vjs-on-surface);
+}
+
+/* Fullscreen handling */
+.video-js.vjs-fullscreen,
+.video-js.vjs-full-window {
+  border-radius: 0 !important;
+}
+
+/* Ensure fullscreen and settings buttons are visible */
+.video-js .vjs-fullscreen-control,
+.video-js .vjs-settings-btn {
+  display: inline-flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  width: 40px !important;
+  height: 40px !important;
+  flex-shrink: 0 !important;
+  z-index: 22 !important;
+  touch-action: manipulation !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+.video-js.vjs-mobile-ui .vjs-touch-overlay {
+  z-index: 5 !important;
+}
+
+.vjs-settings-item,
+.vjs-submenu-header,
+.vjs-submenu-option {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Material Symbols inside settings menu (not inside vjs controls) */
+.vjs-settings-menu .material-symbols-rounded,
+.vjs-settings-menu i.material-symbols-rounded {
+  font-family: "Material Symbols Rounded" !important;
+  font-feature-settings: "liga" 1 !important;
+}
+
+@media (max-width: 540px) {
+  .video-js .vjs-control-bar {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    height: 46px;
+    padding: 0 6px;
+    border-radius: 12px;
+  }
+
+  .video-js .vjs-control-bar .vjs-button {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .video-js .vjs-control-bar .vjs-icon-placeholder:before {
+    font-size: 18px !important;
+    line-height: 36px !important;
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .vjs-settings-menu {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 58px !important;
+    max-height: calc(100% - 66px) !important;
+    border-radius: 14px;
+  }
+
+  .vjs-settings-item {
+    padding: 10px 14px !important;
+  }
+}
+
+/* === ADAPTIVE DENSITY: fit all settings tabs on short players (phone portrait) === */
+@container vjs-player (max-height: 430px) {
+  .vjs-settings-menu {
+    bottom: 56px !important;
+    max-height: calc(100% - 62px) !important;
+    border-radius: 14px !important;
+  }
+
+  .vjs-settings-item {
+    padding: 7px 12px !important;
+  }
+
+  .vjs-settings-label {
+    font-size: 12.5px !important;
+    gap: 8px !important;
+  }
+
+  .vjs-settings-label i {
+    font-size: 17px !important;
+  }
+
+  .vjs-settings-val {
+    font-size: 12px !important;
+  }
+
+  .vjs-submenu-header {
+    padding: 8px 12px !important;
+    font-size: 12.5px !important;
+  }
+
+  .vjs-submenu-option {
+    padding: 7px 14px !important;
+    font-size: 12.5px !important;
+    margin: 1px 5px !important;
+  }
+
+  .vjs-audio-option {
+    padding: 6px 10px !important;
+  }
+
+  .vjs-studio-logo {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .vjs-audio-title {
+    font-size: 12.5px !important;
+  }
+
+  .vjs-audio-sub {
+    font-size: 10.5px !important;
+  }
+
+  .vjs-submenu-option.selected:after {
+    right: 12px !important;
+  }
+}
+
+@container vjs-player (max-height: 300px) {
+  .vjs-settings-menu {
+    bottom: 52px !important;
+    max-height: calc(100% - 58px) !important;
+  }
+
+  .vjs-settings-item {
+    padding: 6px 10px !important;
+  }
+
+  .vjs-settings-label,
+  .vjs-submenu-header {
+    font-size: 12px !important;
+  }
+
+  .vjs-settings-label i {
+    font-size: 16px !important;
+  }
+
+  .vjs-settings-val,
+  .vjs-submenu-option {
+    font-size: 11.5px !important;
+  }
+
+  .vjs-submenu-option {
+    padding: 6px 12px !important;
+  }
+
+  .vjs-audio-option {
+    padding: 5px 9px !important;
+  }
+
+  .vjs-studio-logo {
+    width: 18px !important;
+    height: 18px !important;
+  }
+}
+
+/* === SUBTITLES / TEXT TRACK DISPLAY === */
+.video-js .vjs-text-track-display {
+  pointer-events: none !important;
+  z-index: 10 !important;
+}
+
+.video-js .vjs-text-track-cue {
+  font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font-weight: 500 !important;
+  font-size: 1.25em !important;
+  line-height: 1.4 !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9) !important;
+}
+
+.video-js .vjs-text-track-cue > div {
+  display: inline-block !important;
+  background-color: rgba(0, 0, 0, 0.8) !important;
+  padding: 6px 14px !important;
+  border-radius: 6px !important;
+  white-space: pre-line !important;
+  text-align: center !important;
+}
+
+/* Ensure formatting tags (i, em, b, strong, u) in WebVTT cues render properly and override BeerCSS icon rules */
+.video-js .vjs-text-track-display i,
+.video-js .vjs-text-track-cue i,
+.video-js .vjs-text-track-cue em {
+  all: unset !important;
+  display: inline !important;
+  font-style: italic !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  color: inherit !important;
+  line-height: inherit !important;
+  overflow: visible !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  width: auto !important;
+  height: auto !important;
+}
+
+.video-js .vjs-text-track-display b,
+.video-js .vjs-text-track-cue b,
+.video-js .vjs-text-track-cue strong {
+  all: unset !important;
+  display: inline !important;
+  font-weight: bold !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  color: inherit !important;
+  line-height: inherit !important;
+  overflow: visible !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  width: auto !important;
+  height: auto !important;
+}
+
+.video-js .vjs-text-track-display u,
+.video-js .vjs-text-track-cue u {
+  all: unset !important;
+  display: inline !important;
+  text-decoration: underline !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+  color: inherit !important;
+  line-height: inherit !important;
+  overflow: visible !important;
+  inline-size: auto !important;
+  block-size: auto !important;
+  width: auto !important;
+  height: auto !important;
+}
+
+/* === PROGRESS SEGMENTS BAR (SPONSORBLOCK STYLE) === */
+.vjs-segments-bar {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+  border-radius: 9999px !important;
+  overflow: hidden !important;
+}
+
+.vjs-segment-marker {
+  position: absolute !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  height: 100% !important;
+  border-radius: 9999px !important;
+  opacity: 0.95 !important;
+  border: none !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+}
+
+/* Floating Skip Segment Button */
+.vjs-skip-segment-btn {
+  position: absolute !important;
+  right: 24px !important;
+  bottom: 84px !important;
+  z-index: 12 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 10px 22px 12px 20px !important;
+  background: #14151a !important;
+  background-color: #14151a !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: 9999px !important;
+  color: #ffffff !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.8) !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease !important;
+  animation: vjsSkipFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) ease-out !important;
+  user-select: none !important;
+  overflow: hidden !important;
+  white-space: nowrap !important;
+  min-width: max-content !important;
+}
+
+.vjs-skip-segment-btn::before,
+.vjs-skip-segment-btn::after {
+  display: none !important;
+}
+
+.vjs-skip-segment-btn:hover {
+  background: #1e2027 !important;
+  background-color: #1e2027 !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.9) !important;
+}
+
+.vjs-skip-segment-btn.closing {
+  animation: vjsSkipFadeOut 0.3s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+  pointer-events: none !important;
+}
+
+.vjs-skip-segment-btn i {
+  font-family: "Material Symbols Rounded" !important;
+  font-size: 20px !important;
+  line-height: 1 !important;
+  color: var(--vjs-primary, #bb86fc) !important;
+  display: inline-block !important;
+  /* Material Symbols glyphs sit above the optical center of their box */
+  transform: translateY(2px) !important;
+}
+
+.vjs-skip-kbd {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  border-radius: 4px !important;
+  padding: 1px 6px !important;
+  font-size: 11px !important;
+  font-family: inherit !important;
+  font-weight: 600 !important;
+  margin-left: 2px !important;
+  color: rgba(255, 255, 255, 0.9) !important;
+  line-height: 1.2 !important;
+}
+
+/* Skip Button Countdown Progress Indicator */
+.vjs-skip-progress-track {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  height: 3px !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  border-bottom-left-radius: 9999px !important;
+  border-bottom-right-radius: 9999px !important;
+}
+
+.vjs-skip-progress-bar {
+  position: absolute !important;
+  inset: 0 !important;
+  background: var(--vjs-primary, #bb86fc) !important;
+  transform-origin: left center !important;
+  animation: vjsSkipCountdown 10s linear forwards !important;
+  border-bottom-left-radius: 9999px !important;
+  border-bottom-right-radius: 9999px !important;
+}
+
+@keyframes vjsSkipCountdown {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+/* Auto-skip Undo Notice */
+.vjs-skip-notice {
+  position: absolute !important;
+  right: 24px !important;
+  bottom: 84px !important;
+  z-index: 12 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 8px 16px !important;
+  background: rgba(18, 18, 18, 0.88) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  border-radius: 9999px !important;
+  color: #ffffff !important;
+  font-size: 13px !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5) !important;
+  animation: vjsSkipFadeIn 0.25s ease-out !important;
+  user-select: none !important;
+}
+
+.vjs-skip-notice-text {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-weight: 500 !important;
+}
+
+.vjs-skip-notice-text i {
+  font-size: 18px !important;
+  color: var(--vjs-primary, #bb86fc) !important;
+}
+
+.vjs-skip-notice-undo {
+  background: transparent !important;
+  border: none !important;
+  color: var(--vjs-primary, #bb86fc) !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  cursor: pointer !important;
+  padding: 2px 6px !important;
+  border-radius: 4px !important;
+  transition: background 0.15s ease !important;
+}
+
+.vjs-skip-notice-undo:hover {
+  background: rgba(187, 134, 252, 0.15) !important;
+  text-decoration: underline !important;
+}
+
+@keyframes vjsSkipFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vjsSkipFadeOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+}
+
+/* Switch Toggle inside Settings */
+.vjs-switch-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+  transition: background-color 0.2s ease;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vjs-switch-toggle.checked {
+  background: var(--vjs-primary, #bb86fc);
+}
+
+.vjs-switch-slider {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  margin-left: 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.vjs-switch-toggle.checked .vjs-switch-slider {
+  transform: translateX(16px);
+}
+
+/* Auto-Next Episode Countdown Card (Material 3) */
+.vjs-next-countdown-card {
+  position: absolute !important;
+  right: 24px !important;
+  bottom: 84px !important;
+  z-index: 15 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  min-width: 260px !important;
+  max-width: 340px !important;
+  padding: 16px 20px 20px 20px !important;
+  background: rgba(22, 24, 30, 0.94) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 24px !important;
+  color: #ffffff !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65) !important;
+  animation: vjsSkipFadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  overflow: hidden !important;
+  isolation: isolate !important;
+  user-select: none !important;
+}
+
+.vjs-next-countdown-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  margin-bottom: 8px !important;
+}
+
+.vjs-next-countdown-tag {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.2px !important;
+  color: var(--vjs-primary, #bb86fc) !important;
+  text-transform: uppercase !important;
+}
+
+.vjs-next-countdown-tag i {
+  font-family: "Material Symbols Rounded" !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+}
+
+.vjs-next-badge {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  padding: 3px 10px !important;
+  border-radius: 9999px !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  color: #ffffff !important;
+}
+
+.vjs-next-countdown-content {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  margin-bottom: 16px !important;
+}
+
+.vjs-next-countdown-title {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  line-height: 1.25 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.vjs-next-countdown-label {
+  font-size: 13px !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+  line-height: 1.3 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.vjs-next-countdown-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 12px !important;
+}
+
+.vjs-next-btn-cancel {
+  background: transparent !important;
+  border: none !important;
+  color: rgba(255, 255, 255, 0.75) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  padding: 8px 14px !important;
+  border-radius: 9999px !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+.vjs-next-btn-cancel:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+}
+
+.vjs-next-btn-play {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  background: var(--vjs-primary, #bb86fc) !important;
+  border: none !important;
+  color: var(--vjs-on-primary, #000000) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  cursor: pointer !important;
+  padding: 8px 18px !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 4px 12px rgba(187, 134, 252, 0.3) !important;
+  transition: transform 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.vjs-next-btn-play:hover {
+  opacity: 0.95 !important;
+  transform: translateY(-1px) scale(1.02) !important;
+  box-shadow: 0 6px 16px rgba(187, 134, 252, 0.45) !important;
+}
+
+.vjs-next-btn-play i {
+  font-family: "Material Symbols Rounded" !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+}
+
+.vjs-next-progress-track {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  height: 3px !important;
+  background: rgba(255, 255, 255, 0.15) !important;
+  overflow: hidden !important;
+}
+
+.vjs-next-progress-bar {
+  width: 100% !important;
+  height: 100% !important;
+  background: var(--vjs-primary, #bb86fc) !important;
+  transform-origin: left center !important;
+  animation: vjsSkipCountdown 5s linear forwards !important;
+}
+
+@media (max-width: 600px) {
+  .vjs-skip-segment-btn {
+    right: 12px !important;
+    bottom: 74px !important;
+    padding: 8px 14px !important;
+    font-size: 12px !important;
+  }
+  .vjs-skip-notice {
+    right: 12px !important;
+    bottom: 74px !important;
+    padding: 6px 12px !important;
+    font-size: 12px !important;
+  }
+  .vjs-next-countdown-card {
+    right: 12px !important;
+    bottom: 74px !important;
+    min-width: 220px !important;
+    max-width: calc(100% - 24px) !important;
+    padding: 12px 14px 16px 14px !important;
+  }
+}
+
+
+
+/* Мобільний контрол-бар: тиснемо другорядні контроли, щоб кнопки
+   (особливо fullscreen) не вилазили за межі плеєра */
+@media (max-width: 600px) {
+  .video-js .vjs-control-bar .vjs-time-control {
+    font-size: 12px !important;
+    padding: 0 1px !important;
+  }
+
+  .video-js .vjs-control-bar .vjs-time-divider {
+    display: none !important;
+  }
+
+  .video-js .vjs-control-bar .vjs-progress-control {
+    min-width: 0 !important;
+    flex: 1 1 30px !important;
+  }
+
+  /* Тільки кнопка гучності, без слайдера: місце для fullscreen */
+  .video-js .vjs-control-bar .vjs-volume-panel {
+    width: 36px !important;
+  }
+
+  .video-js .vjs-control-bar .vjs-volume-panel .vjs-volume-control,
+  .video-js .vjs-control-bar .vjs-volume-panel:hover .vjs-volume-control,
+  .video-js .vjs-control-bar .vjs-volume-panel:focus-within .vjs-volume-control {
+    display: none !important;
+  }
+}
+
+/* video.js ховає кнопки класом vjs-hidden, але наш display:inline-flex !important
+   його перебивав — тому «Наступна серія» висіла навіть на фільмах. */
+.video-js .vjs-control-bar .vjs-button.vjs-hidden,
+.video-js .vjs-control-bar .vjs-time-control.vjs-hidden,
+.video-js .vjs-control-bar .vjs-control.vjs-hidden {
+  display: none !important;
+}
+
+/* === COMPACT PLAYER: phone portrait and short players === */
+@media (max-width: 600px) {
+  .detail-player .video-js .vjs-big-play-button {
+    width: 64px !important;
+    height: 64px !important;
+  }
+  .detail-player .video-js .vjs-big-play-button .vjs-icon-placeholder:before {
+    font-size: 36px !important;
+  }
+  .detail-player .video-js .vjs-control-bar {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    height: 44px !important;
+  }
+  .detail-player .video-js .vjs-control-bar .vjs-button {
+    width: 34px !important;
+    min-width: 34px !important;
+  }
+}
+
+@container vjs-player (max-height: 280px) {
+  .video-js .vjs-big-play-button {
+    width: 56px !important;
+    height: 56px !important;
+  }
+  .video-js .vjs-big-play-button .vjs-icon-placeholder:before {
+    font-size: 30px !important;
+  }
+  .video-js .vjs-control-bar {
+    height: 40px !important;
+  }
+}
