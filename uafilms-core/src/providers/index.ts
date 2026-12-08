@@ -19,6 +19,7 @@ export { KlonProvider, klonProvider } from './klon/main.js';
 export { UnimayProvider, unimayProvider } from './unimay/main.js';
 export { UaSerialsFmProvider, uaserialsFmProvider } from './uaserials-fm/main.js';
 export { MoviestapeProvider, moviestapeProvider } from './moviestape/main.js';
+export { Z01Provider, z01Provider } from './z01/main.js';
 
 import { uakinoProvider } from './uakino/main.js';
 import { kinoukrProvider } from './kinoukr/main.js';
@@ -40,6 +41,7 @@ import { klonProvider } from './klon/main.js';
 import { unimayProvider } from './unimay/main.js';
 import { uaserialsFmProvider } from './uaserials-fm/main.js';
 import { moviestapeProvider } from './moviestape/main.js';
+import { z01Provider } from './z01/main.js';
 import type { Provider } from '../types/provider.js';
 
 export const providers: Provider[] = [
@@ -68,4 +70,5 @@ export const providers: Provider[] = [
   unimayProvider,
   uaserialsFmProvider,
   moviestapeProvider,
+  z01Provider, // fallback UA aggregator
 ];
