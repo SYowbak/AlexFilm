@@ -65,3 +65,46 @@ git push -u origin main
 ### Особливості безкоштовного тарифу Render:
 * **"Холодний старт"**: якщо сайт не відвідували понад 15 хвилин, безкоштовний сервер Render "засинає". Коли хтось відкриває його знову, сервер прокидається приблизно за 30–50 секунд. Після цього все працює швидко й плавно.
 * **Трафік**: включено 100 ГБ безкоштовного трафіку на місяць, чого цілком достатньо для вас і компанії друзів.
+
+---
+
+## 4. Розгортання двозервової архітектури (alexfilm + uafilms-core)
+
+Для роботи ендпоінту `/api/stream/resolve` потрібні два сервіси:
+
+1. **alexfilm** — фронтенд + проксі-сервер (вже описаний вище).
+2. **uafilms-core** — окремий API-сервіс, який надає прямі посилання на безрекламні потоки.
+
+### Послідовність розгортання:
+
+1. **Спочатку створіть сервіс `uafilms-core`**:
+   - У Render Dashboard натисніть **New +** → **Blueprint** (або **Web Service**).
+   - Якщо Blueprint: він підхопить `uafilms-core` з `render.yaml`.
+   - Якщо вручну (Web Service):
+     - **Name**: `uafilms-core`
+     - **Region**: `Frankfurt (EU Central)`
+     - **Runtime**: `Node`
+     - **Build Command**: `cd uafilms-core && npm install && npm run build`
+     - **Start Command**: `cd uafilms-core && npm start`
+     - **Instance Type**: `Free`
+     - **Health Check Path**: `/api`
+     - **Environment Variables**:
+       - `TMDB_TOKEN` — *ваш особистий TMDB Read Access Token (v4)*; `sync: false` — вводити лише в дашборді Render, не комітити.
+
+2. **Скопіюйте URL створеного сервісу `uafilms-core`** (наприклад, `https://uafilms-core.onrender.com`).
+
+3. **Оновіть сервіс `alexfilm`** — додайте дві змінні оточення (Environment Variables) у налаштуваннях сервісу `alexfilm` на Render:
+   - `UAFILMS_CORE_ORIGIN` = повний origin, напр. `https://uafilms-core.onrender.com`
+   - `VITE_UAFILMS_CORE_HOST` = лише хостнейм, напр. `uafilms-core.onrender.com`
+   - Обидві з `sync: false` — задаються лише в дашборді.
+
+4. **Розгорніть (redeploy) `alexfilm`** — натисніть **Manual Deploy** → **Deploy latest commit**.
+
+5. **Перевірте роботу**:
+   Відкрийте у браузері або `curl`:
+   ```
+   https://ваш-alexfilm.onrender.com/api/stream/resolve?tmdbId=603&type=movie&title=Matrix&year=1999
+   ```
+   Очікуваний результат — JSON з полем `sources[]`, де кожен об'єкт має `hlsUrl`, `quality`, `label`, `audioTracks`, `provider`, `uaPreferred`.
+
+> **Примітка:** `TMDB_TOKEN` для `uafilms-core` і `TMDB_API_KEY` для `alexfilm` — це різні ключі. `TMDB_TOKEN` (v4 Read Access Token) береться в налаштувах TMDB API → **Read Access Token**. `TMDB_API_KEY` (v3 API Key) — у тому ж розділі, але старіший формат. Обидва безкоштовні.
