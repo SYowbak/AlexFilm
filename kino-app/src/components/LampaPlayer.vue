@@ -432,55 +432,6 @@
       </div>
     </template>
 
-    <!-- ══════════════ ВАРІАНТ 2: МІНІМАЛЬНИЙ ТОПБАР (для IFRAME режиму) ══════════════ -->
-    <div v-if="hasStarted && !isHlsMode && !noSourceMessage" class="iframe-topbar" :class="{ 'topbar--visible': showControls }">
-      <div class="iframe-topbar__title">{{ title }}</div>
-
-      <!-- Перемикач джерел -->
-      <div class="lampa-dropdown-wrap">
-        <button type="button" class="iframe-src-btn" @click.stop="toggleMenu('source')" title="Джерело відтворення" :aria-label="`Джерело відтворення: ${currentSourceLabel}`" :aria-expanded="openMenu === 'source'">
-          <span class="player-panel__source-text">{{ currentSourceLabel }}</span>
-          <svg class="player-panel__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
-        <div v-if="openMenu === 'source'" class="lampa-menu lampa-menu--top">
-          <button
-            v-for="src in sourceList"
-            :key="src.id"
-            type="button"
-            class="lampa-menu__item"
-            :class="{ active: currentSource === src.id }"
-            @click="changeSource(src.id)"
-          >
-            {{ src.label }}
-          </button>
-          <button
-            v-if="uaChecked && !lastUaData"
-            type="button"
-            class="lampa-menu__item lampa-menu__item--retry"
-            @click="retryUaSearch"
-          >
-            <svg class="lampa-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <polyline points="21 3 21 9 15 9" />
-            </svg>
-            Повторити пошук дубляжу
-          </button>
-        </div>
-      </div>
-
-      <!-- Кнопка повного екрану -->
-      <button type="button" class="lampa-btn-icon" @click="toggleFullscreen" title="На весь екран" :aria-label="isFullscreen ? 'Вийти з повного екрану' : 'На весь екран'">
-        <svg v-if="!isFullscreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-        </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>
-        </svg>
-      </button>
-    </div>
-
     <!-- Вибір джерел ДО запуску (під постером) -->
     <div v-if="!hasStarted" class="pre-source-bar">
       <button
@@ -511,14 +462,6 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import {
-  GLOBAL_FALLBACK_ORDER,
-  GLOBAL_EMBED_HOSTS,
-  nextFallbackSource,
-  buildEmbedUrl,
-  buildEmbedIframeAttributes,
-  isEmbedPlayerAlive,
-} from '../lib/embedFallback.js'
 import { getApiOrigin } from '../utils/config'
 import {
   PLAYBACK_RATES,
@@ -820,25 +763,15 @@ const currentSource   = ref('')
 const noSourceMessage = ref('')
 const lastUaData      = ref(null)
 
-let iframeEl    = null
 let hideTimer   = null
 let hlsInstance = null
 let watchdogTimer = null
 let hlsRetryCount = 0
-// Резервний iframe UA-джерела. Сторонні плеєри (zetvideo/ashdi/hdvbua)
-// вбудовують РЕКЛАМУ, тому ми за замовчуванням граємо їхні потоки
-// УСІМ СВОЇМ HLS-плеєром. Цей iframe лишається аварією на випадок,
-// коли наш плеєр не може відтворити потік (напр. невідомий кодек).
-let uaIframeFallback = null
 let docClickHandler = null
 let fullscreenHandler = null
 let pageHideHandler = null
 let retryTimer = null
 let fallbackTimer = null
-let iframeLoadTimer = null
-// Сторож «embed не створив плеєр»: сторінка може завантажитися (load
-// відбувся), але всередині буде сторінка-помилка без вкладених фреймів.
-let embedPlayerTimer = null
 
 // Час останньої ознаки живості потоку: мережева подія HLS.js або рух
 // відтворення. Використовується watchdog'ом, щоб відрізняти «мертвий»
@@ -872,12 +805,6 @@ const STALL_IDLE_MS = 30000
 // Як часто сторож перевіряє, чи потік ще живий
 const STALL_CHECK_INTERVAL_MS = 2000
 const FALLBACK_DELAY_MS = 600
-const IFRAME_LOAD_TIMEOUT_MS = 12000
-// Скільки чекаємо, доки embed створить вкладений плеєр. Якщо за цей
-// час вкладених фреймів так і не з'явилося — сторінка-помилка, а не плеєр.
-const EMBED_PLAYER_TIMEOUT_MS = 15000
-// Як часто перевіряємо наявність вкладеного плеєра.
-const EMBED_PLAYER_POLL_MS = 1000
 const HLS_RETRY_DELAY_MS = 1500
 // Resolver та /api/stream/ua ділять ліміт 10 пошуків/хв. На 429 чекаємо
 // Retry-After (або експоненційний backoff) і пробуємо ще двічі — інакше
@@ -887,15 +814,6 @@ const RESOLVE_MAX_RETRIES = 2
 // Захист від запізнілої помилки <video>, яку викликав наш власний teardown.
 const TEARDOWN_ERROR_GRACE_MS = 500
 
-// Домени, з яких дозволено вбудовувати плеєр.
-// Сервер уже перевіряє це на своєму боці — тут дублюємо (defence in depth),
-// щоб випадкова/підроблена відповідь не стала iframe.src.
-//
-// Окремі списки: UA-аварійний iframe дозволяємо лише з майданчиків,
-// з яких proxy реально віддає HLS; глобальні embed'и — окремо.
-const ALLOWED_UA_FRAME_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro']
-const ALLOWED_GLOBAL_FRAME_HOSTS = GLOBAL_EMBED_HOSTS
-const ALLOWED_FRAME_HOSTS = [...ALLOWED_UA_FRAME_HOSTS, ...ALLOWED_GLOBAL_FRAME_HOSTS]
 // HLS-потоки proxy віддає ЛИШЕ з цих доменів (серверний ALLOWED_EMBED_HOSTS).
 // Клієнтський список НЕ ширший за серверний. Хост uafilms-core приходить
 // ТІЛЬКИ з build-змінної — відповідь/resolve не може розширити allow-list.
@@ -932,14 +850,10 @@ const isSafeUrl = (url, allowedHosts) => {
     return false
   }
 }
-
-const isAllowedFrameUrl = (url) => isSafeUrl(url, ALLOWED_FRAME_HOSTS)
-// Аварійний iframe майданчика — ТІЛЬКИ з UA-доменів (не глобальні embed'и).
-const isAllowedUaFrameUrl = (url) => isSafeUrl(url, ALLOWED_UA_FRAME_HOSTS)
 // Перевірка HLS-потоку: приймаємо ЛИШЕ локальний relay-URL.
 // Сервер вже валідовує hlsUrl і підписує target, але клієнт мусить
 // відкинути і прямі upstream-URL, і relay-URL у дивній формі — інакше
-// підміна відповіді proxy повела б браузер на CDN поза переписуванням
+// підміна відповіді proxy повела б браузер на CDN poza переписуванням
 // маніфеста (або з credentials у зовнішньому URL).
 const isAllowedHlsUrl = (url) => {
   try {
@@ -991,86 +905,6 @@ const openUaSearchLink = (url) => {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-// Сервер на Render бачить «легку» версію сторінки UAFLIX (лише трейлер),
-// а браузер користувача — повну. Через CORS-relay (дозволяє *) ми можемо
-// отримати справжнє посилання на плеєр у самому браузері й вбудувати його
-// сюди — без переходу на інший сайт.
-const UA_RELAYS = [
-  'https://apx.lme.isroot.in/destination/',
-  'https://api.allorigins.win/raw?url=',
-]
-// Хости мають збігатися з ALLOWED_UA_FRAME_HOSTS (і серверним
-// ALLOWED_EMBED_HOSTS): знаходити embed, який ми все одно відхилимо, — марно.
-const UA_EMBED_HOST_RE = /^https?:\/\/(?:[\w-]+\.)?(zetvideo\.net|ashdi\.vip|hdvbua\.pro)\//i
-const uaEmbedUrl = ref('')
-const uaSearching = ref(false)
-
-const fetchViaRelay = (relay, url) => fetch(relay + encodeURIComponent(url))
-
-const extractEmbedUrl = (html) => {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  const candidates = []
-  for (const frame of doc.querySelectorAll('iframe')) {
-    candidates.push(frame.getAttribute('src') || frame.getAttribute('data-src') || '')
-  }
-  // UAFLIX кладе плеєр у <meta property="og:video:iframe"> замість
-  // живого <iframe> — звичайний DOMParser тут нічого не знайде.
-  const meta = doc.querySelector('meta[property="og:video:iframe"]')?.getAttribute('content') || ''
-  const metaSrc = meta.match(/src=["']([^"']+)["']/i)
-  if (metaSrc) candidates.push(metaSrc[1])
-  for (const src of candidates) {
-    if (!src) continue
-    const normalized = src.startsWith('//') ? `https:${src}` : src
-    if (UA_EMBED_HOST_RE.test(normalized)) return normalized
-  }
-  return null
-}
-
-async function tryClientUaDiscovery() {
-  if (uaSearching.value || uaEmbedUrl.value) return
-  const query = (props.originalTitle || props.title || '').trim()
-  if (!query) return
-  uaSearching.value = true
-  try {
-    for (const relay of UA_RELAYS) {
-      try {
-        const searchUrl = new URL(`https://uafix.net/index.php?do=search&subaction=search&story=${encodeURIComponent(query)}`)
-        searchUrl.searchParams.set('cb', String(Date.now()))
-        const sRes = await fetchViaRelay(relay, searchUrl.href)
-        if (!sRes.ok) continue
-        const sDoc = new DOMParser().parseFromString(await sRes.text(), 'text/html')
-        let filmHref = null
-        sDoc.querySelectorAll('.sres-wrap, article, .short-item').forEach(card => {
-          if (filmHref) return
-          const href = card.querySelector('h2')?.closest('a')?.getAttribute('href') || ''
-          if (href.includes('/films/') || href.includes('/serialy/')) filmHref = href
-        })
-        if (!filmHref) continue
-
-        const filmPage = new URL(filmHref, 'https://uafix.net')
-        for (let attempt = 0; attempt < 3; attempt++) {
-          filmPage.searchParams.set('cb', String(Date.now() + attempt))
-          const pRes = await fetchViaRelay(relay, filmPage.href)
-          if (!pRes.ok) continue
-          const found = extractEmbedUrl(await pRes.text())
-          if (found) {
-            uaEmbedUrl.value = found
-            // знайдений у браузері дубляж іде в загальний ланцюжок iframe
-            // (там є watchdog і прибирання мертвих сторінок), а не в
-            // постійний шар поверх плеєра.
-            if (isAllowedUaFrameUrl(found)) uaIframeFallback = found
-            return
-          }
-        }
-      } catch (e) {
-        console.warn('[Player] UA-релей недоступний:', sanitizeLog(e?.message || e))
-      }
-    }
-  } finally {
-    uaSearching.value = false
-  }
-}
-
 // Короткий ряд метаданих у верхній панелі: мова дубляжу без деталей
 // («Українська (Офіційний дубляж)» → «Українська»), повний текст — у title.
 const audioLabel = computed(() => {
@@ -1088,11 +922,6 @@ const startMetaLine = computed(() => {
     ? `Український дубляж · ${releaseQuality.value}`
     : 'Український дубляж'
 })
-
-// ── Embed fallback URLs ──────────────────────────────────────────
-// Fallback будується ЗА TMDB ID — він не може показати інший фільм.
-// Сама логіка (URL, ланцюжок відкату, атрибути iframe) — у lib/embedFallback.js,
-// щоб її можна було покрити тестами без браузера.
 
 const progressPercent = computed(() => {
   if (!duration.value) return 0
@@ -1113,14 +942,6 @@ const currentTimeFormatted = computed(() => formatTime(currentTime.value))
 const remainingFormatted   = computed(() => formatTime(Math.max(0, duration.value - currentTime.value)))
 
 // ── Cleaners ────────────────────────────────────────────────────
-const removeIframe = () => {
-  clearEmbedPlayerTimer()
-  if (iframeEl) {
-    iframeEl.remove()
-    iframeEl = null
-  }
-}
-
 const destroyHls = () => {
   clearStreamWatchdog()
   // Стан доріжок належить медіа-сесії: новий потік — нові списки.
@@ -1162,20 +983,6 @@ const clearFallbackTimer = () => {
   if (fallbackTimer) {
     clearTimeout(fallbackTimer)
     fallbackTimer = null
-  }
-}
-
-const clearIframeLoadTimer = () => {
-  if (iframeLoadTimer) {
-    clearTimeout(iframeLoadTimer)
-    iframeLoadTimer = null
-  }
-}
-
-const clearEmbedPlayerTimer = () => {
-  if (embedPlayerTimer) {
-    clearInterval(embedPlayerTimer)
-    embedPlayerTimer = null
   }
 }
 
@@ -1367,151 +1174,11 @@ const handleAutoplayBlocked = (err, generation) => {
   return true
 }
 
-// Порядок глобальних fallback-джерел і правила переходу — у lib/embedFallback.js
-// (там же тести). Тут лише застосування.
-
-// Єдиний шлях відкату на глобальний embed. Якщо поточне global-джерело
-// не створило плеєр, беремо наступне — інакше залишився б чорний
-// екран без пояснення.
-const fallbackToGlobal = () => {
-  const nextSource = nextFallbackSource(GLOBAL_FALLBACK_ORDER, currentSource.value)
-
-  if (!nextSource) {
-    isBuffering.value = false
-    clearStreamWatchdog()
-    clearEmbedPlayerTimer()
-    loaderText.value = 'Усі резервні джерела недоступні'
-    return
-  }
-
-  // Ембед-ланцюжок більше не використовується: джерела лише з resolver'а.
-  console.warn('[Player] Застарілий embed-ланцюжок не використовується:', nextSource)
-  isBuffering.value = false
-  noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
-}
-
-// ── Iframe Renderer ─────────────────────────────────────────────
-const showIframe = (url, { timeoutMs = EMBED_PLAYER_TIMEOUT_MS } = {}) => {
-  if (!containerRef.value || !url) return false
-
-  // Клієнтська перевірка хоста (сервер перевіряє так само)
-  if (!isAllowedFrameUrl(url)) {
-    console.warn('[Player] iframe з недозволеного домену відхилено:', sanitizeLog(url))
-    isBuffering.value = false
-    clearStreamWatchdog()
-    loaderText.value = 'Джерело відео недоступне'
-    return false
-  }
-
-  isHlsMode.value = false
-  destroyHls()
-  removeIframe()
-  clearStreamWatchdog()
-  clearIframeLoadTimer()
-
-  const iframe = document.createElement('iframe')
-  iframe.src = url
-  // Атрибути — з lib/embedFallback.js. УВАГА: атрибута `sandbox` тут НЕМАЄ
-  // і бути не повинно: vidsrc.sh перевіряє наявність пісочниці і віддає
-  // «Embedding not allowed» (HTTP 403) — відео просто не запускається.
-  // Безпеку забезпечує allow-list доменів (клієнтський і серверний),
-  // https-only, стандартний порт і відсутність credentials у URL.
-  const iframeAttrs = buildEmbedIframeAttributes()
-  for (const [name, value] of Object.entries(iframeAttrs)) {
-    iframe.setAttribute(name, value)
-  }
-  iframe.style.cssText = [
-    'position:absolute', 'inset:0', 'width:100%', 'height:100%',
-    'border:none', 'z-index:6', 'background:#000',
-  ].join(';')
-
-  containerRef.value.appendChild(iframe)
-  iframeEl = iframe
-
-  // Окремий watchdog на ЗАВАНТАЖЕННЯ iframe: якщо сторінка не віддала
-  // load-подію за 12 с — перемикаємось на резервне джерело,
-  // інакше плеєр «завмер» би на порожньому чорному екрані.
-  const generation = loadGeneration
-  iframeLoadTimer = setTimeout(() => {
-    iframeLoadTimer = null
-    if (generation !== loadGeneration) return
-    if (iframeEl !== iframe) return
-    console.warn('[Player] iframe не завантажився за таймаут')
-    removeIframe()
-    isBuffering.value = false
-    noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
-  }, IFRAME_LOAD_TIMEOUT_MS)
-
-  iframe.addEventListener('load', () => {
-    clearIframeLoadTimer()
-    if (generation !== loadGeneration) return
-    if (iframeEl !== iframe) return
-    // Спінер знімаємо ТІЛЬКИ після реальної load-події iframe — інакше
-    // користувач бачить чорний екран 12 секунд без жодного пояснення.
-    isBuffering.value = false
-  })
-
-  // Watchdog на «плеєр не створився».
-  //
-  // Embed може завантажитися (load відбувся), але всередині буде
-  // сторінка-помилка: «Embedding not allowed», «джерело недоступне» тощо.
-  // Така сторінка не створює вкладеного плеєра — тобто `contentWindow.length`
-  // залишається 0. Єдина кросс-доменна ознака, доступна батьківській стороні.
-  //
-  // Без цього сторожа плеєр «завмер» би на чорному екрані: жоден load-події
-  // не було (сторінка-помилка теж завантажується), тож ланцюжок відкату
-  // не просувався б далі.
-  const embedStartedAt = Date.now()
-  clearEmbedPlayerTimer()
-  embedPlayerTimer = setInterval(() => {
-    if (generation !== loadGeneration || iframeEl !== iframe) {
-      clearEmbedPlayerTimer()
-      return
-    }
-    let nestedFrames = 0
-    try {
-      nestedFrames = iframe.contentWindow ? iframe.contentWindow.length : 0
-    } catch (e) {
-      nestedFrames = 0
-    }
-    if (isEmbedPlayerAlive(nestedFrames)) {
-      clearEmbedPlayerTimer()
-      return
-    }
-    if (Date.now() - embedStartedAt < timeoutMs) return
-    clearEmbedPlayerTimer()
-    console.warn('[Player] Джерело не створило плеєр')
-    removeIframe()
-    isBuffering.value = false
-    noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
-  }, EMBED_PLAYER_POLL_MS)
-
-  isBuffering.value = true
-  loaderText.value = 'Завантаження джерела...'
-  isPlaying.value = true
-  return true
-}
-
-/**
- * Аварійний перехід на плеєр майданчика.
- * Використовується, лише коли наш HLS-плеєр не зміг відтворити потік
- * UA-джерела. Плеєр майданчика показує рекламу, але лишається
- * український дубляж — це краще, ніж одразу переходити на глобальний embed.
- */
-const fallbackToUaFrame = () => {
-  const frameUrl = uaIframeFallback
-  if (!frameUrl || !isAllowedUaFrameUrl(frameUrl)) return false
-  uaIframeFallback = null
-  console.warn('[Player] HLS-потік не запустився — показую плеєр майданчика')
-  return showIframe(frameUrl, { timeoutMs: 7000 })
-}
-
 // ── HLS Stream Loader ────────────────────────────────────────────
 const playHlsStream = async (m3u8Url) => {
   const generation = loadGeneration
   const video = videoRef.value
 
-  removeIframe()
   isHlsMode.value = false
   destroyHls()
   clearRetryTimer()
@@ -1714,7 +1381,6 @@ const loadSources = async () => {
   touchStreamActivity()
   clearRetryTimer()
   clearFallbackTimer()
-  clearIframeLoadTimer()
   clearStreamWatchdog()
 
   // Зупиняємо попередній renderer до нового запиту: старий потік не має
@@ -2302,9 +1968,7 @@ watch(
     clearStreamWatchdog()
     clearRetryTimer()
     clearFallbackTimer()
-    clearIframeLoadTimer()
     destroyHls()
-    removeIframe()
     // Новий <video> для нового фільму — старі нативні події не чіпають
     // новий потік.
     mediaGeneration.value++
@@ -2361,7 +2025,6 @@ onBeforeUnmount(() => {
   clearStreamWatchdog()
   clearRetryTimer()
   clearFallbackTimer()
-  clearIframeLoadTimer()
   if (docClickHandler) document.removeEventListener('click', docClickHandler)
   if (fullscreenHandler) {
     document.removeEventListener('fullscreenchange', fullscreenHandler)
@@ -2371,7 +2034,6 @@ onBeforeUnmount(() => {
   if (pageHideHandler) window.removeEventListener('pagehide', pageHideHandler)
   clearLiveSession()
   destroyHls()
-  removeIframe()
 })
 </script>
 
@@ -2998,59 +2660,6 @@ onBeforeUnmount(() => {
 }
 
 /* ══════════════════════════════════════════════
-   IFRAME TOPBAR — мінімальна панель поверх iframe
-   ══════════════════════════════════════════════ */
-.iframe-topbar {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  z-index: 15;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.65rem 1rem;
-  background: linear-gradient(to bottom, rgba(0,0,0,0.75) 0%, transparent 100%);
-  opacity: 0;
-  transform: translateY(-8px);
-  transition: opacity 0.25s ease, transform 0.25s ease;
-  pointer-events: none;
-}
-.iframe-topbar.topbar--visible {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-.iframe-topbar__title {
-  flex: 1;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 4px rgba(0,0,0,0.9);
-}
-.iframe-src-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 260px;
-  background: rgba(0,0,0,0.65);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255,255,255,0.2);
-  color: #ffcc00;
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 0.35rem 0.8rem;
-  border-radius: 9999px;
-  cursor: pointer;
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.iframe-src-btn:hover { background: rgba(255,204,0,0.25); }
-.lampa-menu--top { bottom: auto; top: calc(100% + 0.5rem); right: 0; }
-
-/* ══════════════════════════════════════════════
    PRE-SOURCE BAR — вибір джерела до запуску
    ══════════════════════════════════════════════ */
 .pre-source-bar {
@@ -3093,14 +2702,14 @@ onBeforeUnmount(() => {
 
 /* Видимий фокус для всіх інтерактивних елементів плеєра. */
 .player-panel__quality:focus-visible,
+.player-panel__quality:focus-visible,
 .player-panel__source:focus-visible,
 .player-panel__timeline:focus-visible,
 .player-panel__playpause:focus-visible,
 .lampa-btn:focus-visible,
 .lampa-btn-icon:focus-visible,
 .lampa-menu__item:focus-visible,
-.pre-src-btn:focus-visible,
-.iframe-src-btn:focus-visible {
+.pre-src-btn:focus-visible {
   outline: 2px solid #ffcc00;
   outline-offset: 2px;
 }

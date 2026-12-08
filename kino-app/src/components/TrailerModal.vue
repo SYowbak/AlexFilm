@@ -10,16 +10,15 @@
         </button>
       </div>
       
-      <div class="relative w-full aspect-video bg-black flex-1">
-        <iframe 
-          v-if="videoKey"
-          :src="`https://www.youtube.com/embed/${videoKey}?autoplay=1`" 
-          frameborder="0" 
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-          allowfullscreen
-          class="absolute inset-0 w-full h-full"
-        ></iframe>
-        <div v-else class="absolute inset-0 flex items-center justify-center text-gray-500">
+      <div class="relative w-full aspect-video bg-black flex-1 flex items-center justify-center">
+        <a v-if="videoKey" 
+           class="trailer-link"
+           :href="`https://www.youtube.com/watch?v=${videoKey}`"
+           target="_blank" 
+           rel="noopener noreferrer">
+          Трейлер на YouTube ↗
+        </a>
+        <div v-else class="text-gray-500">
           <p>Трейлер не знайдено</p>
         </div>
       </div>

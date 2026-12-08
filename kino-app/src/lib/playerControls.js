@@ -158,3 +158,75 @@ export function normalizeResolvedSources(payload) {
     audioTracks: Array.isArray(s.audioTracks) ? s.audioTracks : [],
   }))
 }
+
+/**
+ * Автоматичний пошук для події плеєра.
+ *
+ * /api/stream/ua і /api/stream/resolve витрачають ОДИН спільний ліміт
+ * 10 пошуків/хв. Раніше зміна фільму запускала UA-пошук, а старт — ще й
+ * resolver: два пошуки на фільм, і п'ять фільмів за хвилину вичерпували
+ * бюджет. Відтепер resolver — єдиний автоматичний пошук: він повертає
+ * і джерела, і метадані дубляжу.
+ */
+export function searchPlanForEvent(event) {
+  const resolve = event === 'start' || event === 'retry'
+  return { resolve, uaProbe: false }
+}
+
+/** Чи варто повторити запит resolver після цієї відповіді. */
+export function shouldRetryResolve(status, attempt, maxAttempts = 2) {
+  const code = Number(status)
+  const retriesLeft = Number.isFinite(Number(attempt)) ? Number(attempt) : maxAttempts
+  return (code === 429 || (code >= 500 && code < 600)) && retriesLeft < maxAttempts
+}
+
+/**
+ * Затримка перед повтором resolver.
+ *
+ * Сервер повертає Retry-After у СЕКУНДАХ (або HTTP-датою) разом із 429.
+ * Якщо заголовка немає — експоненційний backoff. Завжди з обмеженням
+ * зверху, щоб затримка не «заморозила» плеєр на хвилини.
+ */
+export function resolveRetryDelay(retryAfter, attempt, { baseMs = 1000, maxMs = 30000 } = {}) {
+  const step = Number.isFinite(Number(attempt)) && Number(attempt) > 0 ? Number(attempt) : 0
+  const fallback = Math.min(maxMs, baseMs * 2 ** step)
+  if (retryAfter === null || retryAfter === undefined || retryAfter === '') return fallback
+
+  const seconds = Number(retryAfter)
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(maxMs, seconds * 1000)
+
+  const dateMs = Date.parse(String(retryAfter))
+  if (Number.isFinite(dateMs)) return Math.min(maxMs, Math.max(0, dateMs - Date.now()))
+  return fallback
+}
+
+/**
+ * Індекс наступного придатного джерела.
+ *
+ * currentId може бути порожнім (перший запуск) — тоді починаємо з нуля.
+ * Відхилені перевіркою relay-URL джерела пропускаємо, а не припиняємо
+ * пошук на першому ж.
+ */
+export function nextPlayableSourceIndex(sources, currentId, isAllowed = () => true) {
+  if (!Array.isArray(sources) || !sources.length) return -1
+  let idx = sources.findIndex(s => s && s.id === currentId)
+  while (idx + 1 < sources.length) {
+    idx++
+    const src = sources[idx]
+    if (src && isAllowed(src)) return idx
+  }
+  return -1
+}
+
+/**
+ * Нове «покоління» медіа-елемента при перемиканні джерела.
+ *
+ * Свіже завантаження вже саме збільшує generations і створює новий <video>.
+ * Тут рахуємо лише реальну ЗМІНУ джерела: старий елемент може прислати
+ * черговий @error через destroyHls(), і без нового :key він потрапить
+ * у вже новий потік.
+ */
+export function nextMediaGeneration(generation, previousId, nextId) {
+  const current = Number.isFinite(Number(generation)) ? Number(generation) : 0
+  return previousId && previousId !== nextId ? current + 1 : current
+}
