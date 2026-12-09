@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { randomUUID } from 'node:crypto';
 import type { PlatformType, OmssRootResponse, OmssSourceResponse, OmssErrorResponse } from '../types.js';
+import type { MediaMetadata, MediaType } from '../../types/media.js';
 import { providers } from '../../providers/index.js';
 import { TmdbService } from '../services/tmdb.js';
 import { OrchestratorService } from '../services/orchestrator.js';
@@ -28,6 +29,43 @@ function makeError(code: string, message: string, status: 400 | 404 | 429 | 500,
     traceId: randomUUID(),
   };
   return { payload, status };
+}
+
+/**
+ * Метадані з query-параметрів. Потрібні, коли TMDB_TOKEN не заданий (або TMDB
+ * недоступний): наших клієнтів цікавить пошук за назвою/роком, а не каталог.
+ */
+function metaFromQuery(c: any, id: string, type: MediaType): MediaMetadata | null {
+  const title = String(c.req.query('title') || '').trim().slice(0, 200);
+  const orig = String(c.req.query('orig') || '').trim().slice(0, 200);
+  const yearRaw = parseInt(String(c.req.query('year') || ''), 10);
+  if (!title && !orig) return null;
+  return {
+    id,
+    title: title || orig,
+    originalTitle: orig || title,
+    year: Number.isFinite(yearRaw) && yearRaw > 0 ? yearRaw : undefined,
+    type,
+  };
+}
+
+/**
+ * TMDB — джерело істини, коли є токен. Без токена (або при помилці TMDB)
+ * беремо назву/рік із запиту, щоб пошук по провайдерах усе одно працював.
+ */
+async function resolveMediaMeta(c: any, id: string, type: MediaType): Promise<MediaMetadata | null> {
+  // Назва/рік із запиту — найшвидший і найнадійніший шлях: вони вже прийшли
+  // з TMDB-картки фільму. TMDB у core потрібен лише якщо клієнт їх не передав.
+  const fromQuery = metaFromQuery(c, id, type);
+  if (fromQuery) return fromQuery;
+  return TmdbService.getMetadata(id, type);
+}
+
+/** Скільки чекати на один провайдер (мс). 0/сміття → 15 с, максимум 30 с. */
+function parseProviderTimeout(c: any): number {
+  const raw = parseInt(String(c.req.query('timeout') || ''), 10);
+  if (!Number.isFinite(raw)) return 15000;
+  return Math.min(30000, Math.max(3000, raw));
 }
 
 // 4.1 Home / Root Endpoints
@@ -68,6 +106,7 @@ omssRouter.get('/v1/movies/:id', async (c) => {
   const provider = c.req.query('provider');
   const filter = c.req.query('filter');
   const sse = c.req.query('sse') === '1' || c.req.header('accept')?.includes('text/event-stream');
+  const providerTimeoutMs = parseProviderTimeout(c);
 
   // Validation
   if (!id || (!/^\d+$/.test(id) && !id.startsWith('tt'))) {
@@ -79,7 +118,7 @@ omssRouter.get('/v1/movies/:id', async (c) => {
   }
 
   // Resolve metadata
-  const meta = await TmdbService.getMetadata(id, 'movie');
+  const meta = await resolveMediaMeta(c, id, 'movie');
   if (!meta) {
     const err = makeError('INVALID_TMDB_ID', `No media found with TMDB ID: ${id}`, 404);
     return c.json(err.payload, err.status);
@@ -100,6 +139,7 @@ omssRouter.get('/v1/movies/:id', async (c) => {
           platform,
           proxyHost,
           clientIp,
+          providerTimeoutMs,
           onProviderResult: async (chunk) => {
             let filteredSources = chunk.sources;
             if (filter) {
@@ -148,6 +188,7 @@ omssRouter.get('/v1/movies/:id', async (c) => {
       platform,
       proxyHost,
       clientIp,
+      providerTimeoutMs,
     });
 
     // Apply filtering
@@ -208,6 +249,7 @@ omssRouter.get('/v1/tv/:id/seasons/:s/episodes/:e', async (c) => {
   const provider = c.req.query('provider');
   const filter = c.req.query('filter');
   const sse = c.req.query('sse') === '1' || c.req.header('accept')?.includes('text/event-stream');
+  const providerTimeoutMs = parseProviderTimeout(c);
 
   // Validation
   if (!id || (!/^\d+$/.test(id) && !id.startsWith('tt'))) {
@@ -236,7 +278,7 @@ omssRouter.get('/v1/tv/:id/seasons/:s/episodes/:e', async (c) => {
     return c.json(err.payload, err.status);
   }
 
-  const meta = await TmdbService.getMetadata(id, 'tv');
+  const meta = await resolveMediaMeta(c, id, 'tv');
   if (!meta) {
     const err = makeError('INVALID_TMDB_ID', `No media found with TMDB ID: ${id}`, 404);
     return c.json(err.payload, err.status);
@@ -259,6 +301,7 @@ omssRouter.get('/v1/tv/:id/seasons/:s/episodes/:e', async (c) => {
           platform,
           proxyHost,
           clientIp,
+          providerTimeoutMs,
           onProviderResult: async (chunk) => {
             let filteredSources = chunk.sources;
             if (filter) {
@@ -309,6 +352,7 @@ omssRouter.get('/v1/tv/:id/seasons/:s/episodes/:e', async (c) => {
       platform,
       proxyHost,
       clientIp,
+      providerTimeoutMs,
     });
 
     let sources = result.sources;

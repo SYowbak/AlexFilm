@@ -20,9 +20,20 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: cd uafilms-core && npm install && npm run build
+    buildCommand: cd uafilms-core && npm install --include=dev && npx tsc
     startCommand: cd uafilms-core && npm start
     healthCheckPath: /api
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: TMDB_TOKEN
         sync: false
+      - key: STREAM_SIGNING_SECRET
+        generateValue: true
+      # Один інстанс core обслуговує всі запити нашого проксі з однієї IP.
+      # Гостьовий ліміт 10/хв замалий: під час перегляду кількох фільмів
+      # core почав би віддавати 429 і банити власну IP проксі.
+      - key: GUEST_PARSER_RATE_LIMIT
+        value: "120"
+      - key: AUTOBAN_ENABLED
+        value: "false"

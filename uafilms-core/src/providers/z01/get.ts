@@ -1,5 +1,5 @@
-import { getHtml } from '../../../utils/http.js'
-import { runWithProvider } from '../../../utils/proxyManager.js'
+import { getHtml } from '../../utils/http.js'
+import { runWithProvider } from '../../utils/proxyManager.js'
 import { Z01_BASE_URL, Z01_PLAYER_PATH, Z01_TIMEOUT_MS, Z01_USER_AGENT } from './config.js'
 import type { Z01PlayerResponse } from './types.js'
 import type { ProviderResult, SearchResult } from '../../types/media.js'

@@ -1,6 +1,5 @@
 export { UakinoProvider, uakinoProvider, uakino } from './uakino/main.js';
 export { KinoUkrProvider, kinoukrProvider, kinoukr } from './kinoukr/main.js';
-export { UaSerialsProvider, uaserialsProvider } from './uaserials/main.js';
 export { UaSerialsMyProvider, uaserialsMyProvider } from './uaserials-my/main.js';
 export { EneyidaProvider, eneyidaProvider } from './eneyida/main.js';
 export { WormholeProvider, wormholeProvider } from './wormhole/main.js';
@@ -23,7 +22,6 @@ export { Z01Provider, z01Provider } from './z01/main.js';
 
 import { uakinoProvider } from './uakino/main.js';
 import { kinoukrProvider } from './kinoukr/main.js';
-import { uaserialsProvider } from './uaserials/main.js';
 import { uaserialsMyProvider } from './uaserials-my/main.js';
 import { eneyidaProvider } from './eneyida/main.js';
 import { wormholeProvider } from './wormhole/main.js';
@@ -48,7 +46,6 @@ export const providers: Provider[] = [
   uakinoProvider,
   kinoukrProvider,
   wormholeProvider,
-  uaserialsProvider,
   uaserialsMyProvider,
   eneyidaProvider,
   bambooUaProvider,

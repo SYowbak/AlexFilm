@@ -17,4 +17,3 @@ export class Z01Provider implements Provider {
 }
 
 export const z01Provider = new Z01Provider()
-export { Z01Provider }
