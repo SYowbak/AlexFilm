@@ -141,7 +141,7 @@ const MAX_HLS_CANDIDATES = 50
 // На Render core-сервіс живе за фіксованою адресою в межах того самого
 // blueprint. Якщо UAFILMS_CORE_ORIGIN не заданий у дашборді, беремо її
 // автоматично — інакше /resolve мовчки працював би без core-джерел.
-const DEFAULT_RENDER_CORE_ORIGIN = process.env.RENDER === 'true'
+const DEFAULT_RENDER_CORE_ORIGIN = (process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID)
   ? 'https://uafilms-core.onrender.com'
   : ''
 const CORE_ORIGIN = parseCoreOrigin(process.env.UAFILMS_CORE_ORIGIN || DEFAULT_RENDER_CORE_ORIGIN)
@@ -2494,7 +2494,16 @@ app.get('/health', (_req, res) => {
   // `service` — це маркер, за яким start.bat відрізняє НАШ проксі від
   // будь-якого іншого процесу, що випадково слухає 3001. Без нього
   // батник не міг би зрозуміти, чи можна перезапускати сервер.
-  res.json({ status: 'ok', service: 'alexfilm-ua-proxy', port: PORT })
+  res.json({
+    status: 'ok',
+    service: 'alexfilm-ua-proxy',
+    port: PORT,
+    // Діагностика деплою: який core-сервіс бачить проксі і на якому
+    // коміті він запущений. Секретів тут немає.
+    coreOrigin: CORE_ORIGIN,
+    commit: (process.env.RENDER_GIT_COMMIT || '').slice(0, 7) || null,
+    render: Boolean(process.env.RENDER || process.env.RENDER_SERVICE_ID),
+  })
 })
 
 // ───────────────────────────────────────────────
