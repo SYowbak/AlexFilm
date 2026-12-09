@@ -190,13 +190,23 @@ export class OrchestratorService {
       }
     };
 
+    // Чи хоч один провайдер обірвався за таймаутом. Впливає лише на TTL кешу:
+    // частковий результат не можна тримати 24 години.
+    let hadProviderTimeout = false
+
     const runProviderTask = async (provider: Provider, providerIndex: number) => {
       if (isRedundant(provider)) return;
 
       const abortController = new AbortController();
       let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
       if (providerTimeoutMs > 0) {
-        timeoutTimer = setTimeout(() => abortController.abort(), providerTimeoutMs);
+        timeoutTimer = setTimeout(() => {
+          // Провайдер не встиг — результат буде неповним. Довгий 24-годинний
+          // кеш такого результату назавжди «заморозив» би фільм з одним
+          // джерелом, тому для часткових відповідей використовуємо короткий TTL.
+          hadProviderTimeout = true;
+          abortController.abort();
+        }, providerTimeoutMs);
       }
       activeControllers.set(provider, abortController);
 
@@ -578,7 +588,11 @@ export class OrchestratorService {
 
     const finalResult = { sources, subtitles, diagnostics };
     if (sources.length > 0) {
-      omssSourceResolutionCache.set(cacheKey, finalResult, 24 * 60 * 60 * 1000);
+      // Повний результат — 24 години. Якщо якийсь провайдер обірвався за
+      // таймаутом, кешуємо лише 3 хвилини: наступний запит після паузи
+      // повторить пошук і зможе добрати джерела, які не встигли.
+      const cacheTtlMs = hadProviderTimeout ? 3 * 60 * 1000 : 24 * 60 * 60 * 1000
+      omssSourceResolutionCache.set(cacheKey, finalResult, cacheTtlMs);
       const now = Date.now();
       if (mediaKey) mediaParsedTimestampCache.set(String(mediaKey), now);
       if (meta.id) mediaParsedTimestampCache.set(String(meta.id), now);
