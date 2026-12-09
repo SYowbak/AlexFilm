@@ -15,12 +15,12 @@ test('coreApiUrl будує OMSS-шляхи для фільму та серіа�
   const movie = new URL(coreApiUrl('https://core.example', '603', 'movie'))
   assert.equal(movie.pathname, '/v1/movies/603')
   assert.equal(movie.searchParams.get('platform'), 'web')
-  assert.equal(movie.searchParams.get('timeout'), '8000')
+  assert.equal(movie.searchParams.get('timeout'), '10000')
 
   const tv = new URL(coreApiUrl('https://core.example', '603', 'series', 2, 5))
   assert.equal(tv.pathname, '/v1/tv/603/seasons/2/episodes/5')
   assert.equal(tv.searchParams.get('platform'), 'web')
-  assert.equal(tv.searchParams.get('timeout'), '8000')
+  assert.equal(tv.searchParams.get('timeout'), '10000')
 
   assert.equal(coreApiUrl('https://core.example', 'not-a-number', 'movie'), null)
 })
@@ -46,13 +46,16 @@ test('normalizeCoreSources відкидає не-HLS і ставить укра�
   const payload = { sources: [
     { id: 'en', url: '/play.m3u8?cdn=x&id=1', quality: '1080p', audioTracks: ['English'], provider: { name: 'Vidsrc' } },
     { id: 'ua', url: 'https://core.example/play.m3u8?cdn=y&id=2', quality: '720p', audioTracks: ['Українська'], provider: { name: 'Ashdi' } },
+    { id: 'mp4', url: 'https://core.example/video.mp4?url=x', quality: 'Auto', audioTracks: [], provider: { name: 'Sniplyo' } },
     { id: 'bad', url: 'javascript:alert(1)', audioTracks: [], provider: {} },
   ] }
   const out = normalizeCoreSources(payload, 'https://core.example')
-  assert.deepEqual(out.map(s => s.id), ['core_ua', 'core_en'])
+  assert.deepEqual(out.map(s => s.id), ['core_ua', 'core_en', 'core_mp4'])
   assert.equal(out[0].uaPreferred, true)
   assert.equal(out[0].upstreamUrl, 'https://core.example/play.m3u8?cdn=y&id=2')
   assert.equal(out[1].upstreamUrl, 'https://core.example/play.m3u8?cdn=x&id=1')
+  assert.equal(out[2].type, 'mp4')
+  assert.equal(out[0].type, 'hls')
 })
 
 test('normalizeCoreSources не падає на порожньому/кривому payload і обмежує список', () => {

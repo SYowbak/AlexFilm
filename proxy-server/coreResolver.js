@@ -25,9 +25,9 @@ function coreApiUrl(origin, tmdbId, type, season, episode, meta = {}) {
   if (orig) params.set('orig', orig)
   if (Number.isFinite(year) && year > 0) params.set('year', String(year))
   // Обмежуємо повільні провайдери на боці core, щоб плеєр не чекав хвилинами.
-  // 8 с — компроміс: ashdi/tortuga/hdvb встигають, а fallback-провайдери,
-  // які висять до таймауту, не затримують старт відтворення.
-  params.set('timeout', '8000')
+  // 10 с — компроміс: ashdi/hdvb встигають, а fallback-провайдери, які
+  // висять до таймауту, не затримують старт відтворення надовго.
+  params.set('timeout', '10000')
   if (type === 'series') {
     const s = Number(season) > 0 ? Number(season) : 1
     const e = Number(episode) > 0 ? Number(episode) : 1
@@ -42,7 +42,12 @@ function normalizeCoreSources(payload, coreOrigin) {
     let parsed
     try { parsed = new URL(source?.url || '', coreOrigin) } catch (_) { return null }
     if (!['http:', 'https:'].includes(parsed.protocol)) return null
-    if (!/\.m3u8(\?|$)/i.test(parsed.pathname) && !/\/play(\.m3u8)?$/i.test(parsed.pathname)) return null
+    const pathname = parsed.pathname
+    const isHls = /\.m3u8(\?|$)/i.test(pathname) || /\/play(\.m3u8)?$/i.test(pathname)
+    // Sniplyo/moviestape віддає прогресивний MP4 через core-проксі
+    // /video.mp4?url=... — це теж ad-free джерело, просто не HLS.
+    const isMp4 = /\.mp4$/i.test(pathname)
+    if (!isHls && !isMp4) return null
     const audioTracks = Array.isArray(source.audioTracks)
       ? source.audioTracks.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim())
       : []
@@ -55,6 +60,7 @@ function normalizeCoreSources(payload, coreOrigin) {
       audioTracks,
       provider: source.provider?.name || '',
       uaPreferred: uaIndex >= 0,
+      type: isMp4 ? 'mp4' : 'hls',
     }
   }).filter(Boolean).sort((a, b) => Number(b.uaPreferred) - Number(a.uaPreferred))
 }

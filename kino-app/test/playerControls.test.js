@@ -173,8 +173,16 @@ test('normalizeResolvedSources приймає абсолютний same-origin /
   assert.deepEqual(out[0], {
     id: 'core_0', label: 'Core',
     hlsUrl: 'https://app.example/api/hls?url=https%3A%2F%2Fhdvbua.pro%2Fx.m3u8&sig=abc',
-    quality: '1080p', audioTracks: ['Українська'],
+    quality: '1080p', audioTracks: ['Українська'], type: 'hls',
   })
+})
+
+test('normalizeResolvedSources позначає прогресивний MP4-потік', () => {
+  const out = normalizeResolvedSources({ sources: [
+    { id: 'core_mp4', label: 'Sniplyo', hlsUrl: '/api/hls?url=x&sig=y', type: 'mp4' },
+  ] })
+  assert.equal(out.length, 1)
+  assert.equal(out[0].type, 'mp4')
 })
 
 test('normalizeResolvedSources відкидає порожню або пошкоджену відповідь', () => {

@@ -1064,13 +1064,16 @@ const tryLowestHlsLevel = () => {
  * Наступне джерело ТІЛЬКИ зі списку, який повернув /api/stream/resolve.
  * Жодних iframe/embed-fallback: якщо список вичерпано — чесне повідомлення.
  */
-const tryNextSource = () => {
+const tryNextSource = async () => {
   let idx = sourceList.value.findIndex(s => s.id === currentSource.value)
   while (idx + 1 < sourceList.value.length) {
     const next = sourceList.value[++idx]
     // Нове джерело — нова медіа-сесія, щоб запізнілі події старого <video>
     // не спричинили рекурсивний відкат через isCurrentMediaEvent.
     mediaGeneration.value++
+    // :key змінює <video> — дочекайтесь нового елемента, інакше MP4-потік
+    // прив'яжеться до старого (той самий тик) і браузер обірве запит.
+    await nextTick()
     if (playSource(next.id) !== false) return true
   }
   isBuffering.value = false
@@ -1176,6 +1179,47 @@ const handleAutoplayBlocked = (err, generation) => {
   pendingUserPlay.value = true
   isBuffering.value = false
   return true
+}
+
+// ── Progressive MP4 Loader ───────────────────────────────────────
+// Sniplyo/moviestape віддає звичайний MP4 через наш підписаний relay.
+// hls.js тут не потрібен: нативний <video> сам робить Range-запити,
+// а /api/hls прозоро проксіює їх разом із Content-Range.
+const playProgressiveStream = async (mediaUrl) => {
+  const generation = loadGeneration
+
+  destroyHls()
+  clearRetryTimer()
+  // Під час зміни джерела :key уже поставив у чергу новий <video>.
+  // Беремо елемент лише після того, як Vue його змонтує.
+  await nextTick()
+
+  const video = videoRef.value
+  if (!video) return
+  if (generation !== loadGeneration) return false
+  isHlsMode.value = true
+  isBuffering.value = true
+  loaderText.value = 'Завантаження відеопотоку...'
+  touchStreamActivity()
+  startStreamWatchdog()
+
+  try {
+    // У MP4 немає HLS-рівнів — лишається лише Auto.
+    qualities.value = ['Auto']
+    selectedQuality.value = 'Auto'
+    video.src = mediaUrl
+    video.load()
+    video.play().catch(err => {
+      if (generation !== loadGeneration) return
+      if (handleAutoplayBlocked(err, generation)) return
+      console.warn('[Player] MP4 play error:', sanitizeLog(err?.message || err))
+      handleStreamFailure()
+    })
+  } catch (err) {
+    if (generation !== loadGeneration) return
+    console.warn('[Player] Не вдалося запустити MP4-потік:', sanitizeLog(err?.message || err))
+    handleStreamFailure()
+  }
 }
 
 // ── HLS Stream Loader ────────────────────────────────────────────
@@ -1480,14 +1524,19 @@ const playSource = (id) => {
   // потрапило б у handleStreamFailure з вичерпаним hlsRetryCount.
   hlsRetryCount = 0
   hlsLowestLevelTried = false
-  return playHlsStream(src.hlsUrl)
+  return src.type === 'mp4'
+    ? playProgressiveStream(src.hlsUrl)
+    : playHlsStream(src.hlsUrl)
 }
 
-const changeSource = (id) => {
+const changeSource = async (id) => {
   openMenu.value = null
   // Нове джерело — нова медіа-сесія, щоб запізнілі події старого <video>
   // не зламали новий потік (isCurrentMediaEvent охороняє, але bump — надійніше).
   mediaGeneration.value++
+  // :key перемонтовує <video>; без nextTick MP4 отримав би старий елемент,
+  // який Vue одразу прибирає — і запит потоку обірвався б.
+  await nextTick()
   playSource(id)
 }
 

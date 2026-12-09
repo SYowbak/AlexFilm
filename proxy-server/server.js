@@ -50,6 +50,11 @@ const MAX_SCAN_BYTES = 512 * 1024 // скільки байт HTML/плейлис
 // можуть бути по десятки мегабайт — але unbounded streaming не допускаємо.
 const MAX_HLS_PLAYLIST_BYTES = 2 * 1024 * 1024
 const MAX_HLS_SEGMENT_BYTES = 128 * 1024 * 1024
+// Прогресивний MP4 (Sniplyo) браузер може запросити одним відкритим
+// Range-запитом на весь файл. 128 МБ на сегмент тут замало — фільм
+// обірвався б на середині. Хвилинний бюджет relay усе одно обмежує
+// сумарний трафік.
+const MAX_PROGRESSIVE_BYTES = 4096 * 1024 * 1024
 // Публічна адреса локального або хмарного relay.
 const DEFAULT_HLS_PROXY_ORIGIN = (process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '')
 
@@ -161,6 +166,9 @@ const ALLOWED_EMBED_HOSTS = [
   'uakino.ax',
   'ufdub.com',
   'bambooua.com',
+  // Sniplyo (moviestape): core /video.mp4 віддає 302 на прямий MP4-файл
+  // цього хоста, тому relay має право пройти редирект.
+  'sniplyo.online',
   ...(CORE_HOST ? [CORE_HOST] : []),
 ]
 
@@ -1287,95 +1295,79 @@ async function searchUASerials(title, origTitle, year, mediaType) {
           }
         })
 
-        if (ashdiIframe) {
-          let hlsUrl = null
-          let frameHtml = ''
-
-          try {
-            const aRes = await httpGet(ashdiIframe, {
-              allowedHosts: ALLOWED_EMBED_HOSTS,
-              referer: 'https://uaserials.fm/',
-              timeout: 8000,
+        if (ashdiIframe || hdvbIframe) {
+          // UASerials часто тримає на одній сторінці ДВА незалежні CDN —
+          // Ashdi та HDVBua. Раніше повертався лише перший живий, тож у меню
+          // джерел був один варіант. Перевіряємо обидва паралельно й віддаємо
+          // всі живі — це і є вибір джерел, як у Lampa.
+          const targets = []
+          if (ashdiIframe) {
+            targets.push({
+              iframeUrl: ashdiIframe,
+              name: 'Ashdi',
+              language: 'Українська (Багатоголосий дубляж)',
             })
-            if (aRes.ok) {
-              frameHtml = await aRes.text()
-              hlsUrl = extractHlsUrl(frameHtml)
-            }
-          } catch (e) {
-            console.warn('[Ashdi fetch error]:', sanitizeLog(e.message))
           }
-
-          // ГАРАНТІЯ ВІДТВОРЮВАНОСТІ: мертвий потік тут же пропускаємо
-          // і пробуємо наступного кандидата (наступна сторінка того ж
-          // сайту → інші сайти), замість віддавати клієнту 404-маніфест.
-          const probe = await probeStreamHls(hlsUrl)
-          if (hlsUrl && !probe.live) {
-            console.log(`  [Stream] SKIP "${sanitizeLog(match.title)}" — потік недоступний (${probe.reason})`)
-            continue
-          }
-          const qualityInfo = analyzeReleaseQuality(hlsUrl, pHtml, probe.resolution, frameHtml)
-
-          // Quality gate: CAMRip/TS та невідома/низька якість не показуємо
-          if (qualityInfo.isCamrip || !qualityInfo.isHighQuality) {
-            console.log(`  [UASerials] SKIP "${sanitizeLog(match.title)}" — якість не прийнятна (${qualityInfo.qualityBadge})`)
-            continue
-          }
-
-          return {
-            sourceName: `UASerials (Ashdi ${qualityInfo.qualityBadge})`,
-            title: match.title,
-            matchedYear: pageYear,
-            pageUrl,
-            iframeUrl: ashdiIframe,
-            ashdiIframe,
-            hdvbIframe,
-            hlsUrl,
-            ...qualityInfo,
-            language: 'Українська (Багатоголосий дубляж)'
-          }
-        }
-
-        if (hdvbIframe) {
-          let hlsUrl = null
-          let frameHtml = ''
-          try {
-            const hRes = await httpGet(hdvbIframe, {
-              allowedHosts: ALLOWED_EMBED_HOSTS,
-              referer: 'https://uaserials.fm/',
-              timeout: 8000,
+          if (hdvbIframe) {
+            targets.push({
+              iframeUrl: hdvbIframe,
+              name: 'HDVBua',
+              language: 'Українська (Дубляж)',
             })
-            if (hRes.ok) {
-              frameHtml = await hRes.text()
-              hlsUrl = extractHlsUrl(frameHtml)
+          }
+
+          const pageSources = (await Promise.all(targets.map(async (target) => {
+            let hlsUrl = null
+            let frameHtml = ''
+            try {
+              const frameRes = await httpGet(target.iframeUrl, {
+                allowedHosts: ALLOWED_EMBED_HOSTS,
+                referer: 'https://uaserials.fm/',
+                timeout: 8000,
+              })
+              if (frameRes.ok) {
+                frameHtml = await frameRes.text()
+                hlsUrl = extractHlsUrl(frameHtml)
+              }
+            } catch (e) {
+              if (e && (e.name === 'AbortError' || e.type === 'aborted')) throw e
+              console.warn(`[${target.name} fetch error]:`, sanitizeLog(e.message))
             }
-          } catch (e) {}
 
-          // ГАРАНТІЯ ВІДТВОРЮВАНОСТІ: мертвий потік тут же пропускаємо
-          // і пробуємо наступного кандидата (наступна сторінка того ж
-          // сайту → інші сайти), замість віддавати клієнту 404-маніфест.
-          const probe = await probeStreamHls(hlsUrl)
-          if (hlsUrl && !probe.live) {
-            console.log(`  [Stream] SKIP "${sanitizeLog(match.title)}" — потік недоступний (${probe.reason})`)
-            continue
-          }
-          const qualityInfo = analyzeReleaseQuality(hlsUrl, pHtml, probe.resolution, frameHtml)
+            if (!hlsUrl) return null
 
-          if (qualityInfo.isCamrip || !qualityInfo.isHighQuality) {
-            console.log(`  [UASerials] SKIP "${sanitizeLog(match.title)}" — якість не прийнятна (${qualityInfo.qualityBadge})`)
-            continue
-          }
+            // ГАРАНТІЯ ВІДТВОРЮВАНОСТІ: мертвий потік тут же пропускаємо,
+            // щоб у меню не потрапив 404-маніфест.
+            const probe = await probeStreamHls(hlsUrl)
+            if (!probe.live) {
+              console.log(`  [Stream] SKIP "${sanitizeLog(match.title)}" (${target.name}) — потік недоступний (${probe.reason})`)
+              return null
+            }
+            const qualityInfo = analyzeReleaseQuality(hlsUrl, pHtml, probe.resolution, frameHtml)
 
-          return {
-            sourceName: `UASerials (HDVB ${qualityInfo.qualityBadge})`,
-            title: match.title,
-            matchedYear: pageYear,
-            pageUrl,
-            iframeUrl: hdvbIframe,
-            hdvbIframe,
-            hlsUrl,
-            ...qualityInfo,
-            language: 'Українська (Дубляж)'
-          }
+            // Quality gate: CAMRip/TS та невідома/низька якість не показуємо
+            if (qualityInfo.isCamrip || !qualityInfo.isHighQuality) {
+              console.log(`  [UASerials] SKIP "${sanitizeLog(match.title)}" (${target.name}) — якість не прийнятна (${qualityInfo.qualityBadge})`)
+              return null
+            }
+
+            return {
+              sourceName: `UASerials (${target.name} ${qualityInfo.qualityBadge})`,
+              provider: target.name,
+              title: match.title,
+              matchedYear: pageYear,
+              pageUrl,
+              iframeUrl: target.iframeUrl,
+              ...(target.name === 'Ashdi'
+                ? { ashdiIframe: target.iframeUrl }
+                : { hdvbIframe: target.iframeUrl }),
+              hlsUrl,
+              ...qualityInfo,
+              language: target.language,
+            }
+          }))).filter(Boolean)
+
+          if (pageSources.length) return pageSources
         }
       }
     } catch (err) {
@@ -1549,6 +1541,7 @@ async function searchUafix(title, origTitle, year, mediaType) {
 
           return {
             sourceName: `UAFLIX (Zetvideo ${qualityInfo.qualityBadge})`,
+            provider: 'Zetvideo',
             title: match.title,
             matchedYear: pageYear,
             pageUrl,
@@ -1689,6 +1682,7 @@ async function searchEneyida(title, origTitle, year, mediaType) {
 
           return {
             sourceName: `Eneyida (HDVB ${qualityInfo.qualityBadge})`,
+            provider: 'HDVBua',
             title: match.title,
             matchedYear: pageYear,
             pageUrl: pageUrl,
@@ -1710,13 +1704,11 @@ async function searchEneyida(title, origTitle, year, mediaType) {
 
 // Спільний паралельний пошук для /api/stream/ua та /api/stream/resolve.
 // Усі вкладені httpGet() підхоплюють signal та origin із контексту.
-async function runUaSearch({ title, orig, year, type, signal, origin }) {
+async function runUaSearchAll({ title, orig, year, type, signal, origin }) {
   return requestContext.run({ signal, origin }, async () => {
-    // УНІВЕРСАЛЬНИЙ ПОШУК: усі джерела ПАРАЛЕЛЬНО, потім обираємо
-    // найкращий реліз за якістю (pickBestStreamResult). Раніше був
-    // каскад «перший збіг виграє»: UASerials із 720p WEBRip перебивав
-    // UAFLIX із 1080p BDRemux, і користувач системно отримував гіршу
-    // якість, ніж була на платформах.
+    // УНІВЕРСАЛЬНИЙ ПОШУК: усі джерела ПАРАЛЕЛЬНО. Кожне джерело може
+    // повернути кілька CDN (UASerials — Ashdi + HDVBua), тож результат —
+    // масив, а не один «найкращий». Меню джерел має давати вибір, як Lampa.
     //
     // Джерело, що впало (timeout/DNS), участі у виборі не бере —
     // одне мертве джерело не ламає пошук і не сповільнює інші.
@@ -1729,7 +1721,11 @@ async function runUaSearch({ title, orig, year, type, signal, origin }) {
     const candidates = []
     for (const s of settled) {
       if (s.status === 'fulfilled') {
-        if (s.value) candidates.push(s.value)
+        if (Array.isArray(s.value)) {
+          for (const item of s.value) if (item) candidates.push(item)
+        } else if (s.value) {
+          candidates.push(s.value)
+        }
         continue
       }
       // Скасування клієнтом має пробити всі шари — інакше 499
@@ -1739,8 +1735,22 @@ async function runUaSearch({ title, orig, year, type, signal, origin }) {
       console.warn('[Stream Search] джерело недоступне:', sanitizeLog(err?.message || String(err)))
     }
 
-    return pickBestStreamResult(candidates)
+    // Один і той самий CDN може прийти з кількох сайтів — у меню він має
+    // бути один раз. Пріоритет — порядок пошуку (UASerials, UAFLIX, Eneyida).
+    const seen = new Set()
+    return candidates.filter((r) => {
+      const provider = String(r.provider || '').toLowerCase()
+      const key = provider ? `p:${provider}` : `u:${String(r.hlsUrl || '')}`
+      if (!key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
   })
+}
+
+async function runUaSearch(options) {
+  // Легасі-ендпоінт /api/stream/ua віддає одне найкраще джерело.
+  return pickBestStreamResult(await runUaSearchAll(options))
 }
 
 // ───────────────────────────────────────────────
@@ -1867,6 +1877,26 @@ app.get('/api/stream/ua', async (req, res) => {
  */
 async function isPlayableCoreSource(src, signal) {
   try {
+    if (src.type === 'mp4') {
+      // Прогресивний MP4 (Sniplyo) не має #EXTM3U. Перевіряємо, що core
+      // реально віддає відео: Range-запит на перші 1 КБ + content-type.
+      const res = await httpGet(src.upstreamUrl, {
+        allowedHosts: ALLOWED_EMBED_HOSTS,
+        headers: { 'Range': 'bytes=0-1023' },
+        timeout: 8000,
+        maxBytes: 64 * 1024,
+        signal,
+      })
+      if (!res.ok) {
+        await res.text().catch(() => '')
+        return false
+      }
+      const contentType = String(res.headers.get('content-type') || '').toLowerCase()
+      // Дренуємо невелике тіло, щоб не тримати з'єднання відкритим.
+      await res.text().catch(() => '')
+      return contentType.startsWith('video/') || contentType === 'application/octet-stream'
+    }
+
     const res = await httpGet(src.upstreamUrl, {
       allowedHosts: ALLOWED_EMBED_HOSTS,
       timeout: 8000,
@@ -1878,7 +1908,12 @@ async function isPlayableCoreSource(src, signal) {
       return false
     }
     const body = await res.text()
-    return /^\uFEFF?#EXTM3U/.test(body.trimStart())
+    const head = body.trimStart()
+    // Core інколи віддає 200 з #EXT-X-ERROR замість справжнього маніфесту
+    // (CDN не зміг розв'язати потік). Такий «маніфест» не грає.
+    if (!/^#EXTM3U/.test(head)) return false
+    if (/^#EXT-X-ERROR/m.test(head)) return false
+    return true
   } catch (_) {
     return false
   }
@@ -1977,37 +2012,47 @@ app.get('/api/stream/resolve', async (req, res) => {
     // UA-пошук і core незалежні — запускаємо паралельно. Раніше вони йшли
     // послідовно, і плеєр чекав суму двох пошуків (до ~25-30 с).
     const uaPromise = (title || orig)
-      ? runUaSearch({ title, orig, year: (year && year > 0) ? year : undefined, type, signal: controller.signal, origin: reqOrigin })
+      ? runUaSearchAll({ title, orig, year: (year && year > 0) ? year : undefined, type, signal: controller.signal, origin: reqOrigin })
         .catch((err) => {
           if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
-          return null
+          return []
         })
-      : Promise.resolve(null)
+      : Promise.resolve([])
 
     const corePromise = (CORE_ORIGIN && !controller.signal.aborted)
       ? fetchCoreSources(coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode, { title, orig, year }), controller.signal)
       : Promise.resolve([])
 
-    const [ua, coreSources] = await Promise.all([uaPromise, corePromise])
+    const [uaSources, coreSources] = await Promise.all([uaPromise, corePromise])
     if (controller.signal.aborted) return
 
-    if (ua?.hlsUrl) {
-      // UA-пошук повертає вже підписаний /api/hls URL — використовуємо його безпосередньо
-      const isSigned = isSignedRelayUrl(ua.hlsUrl)
-      if (isSigned) {
+    // UA-пошук може повернути кілька CDN (Ashdi + HDVBua) — додаємо ВСІ,
+    // а не лише найкращий. Кожен отримує унікальний id для меню джерел.
+    const uaList = Array.isArray(uaSources) ? uaSources : (uaSources ? [uaSources] : [])
+    const uaLabels = []
+    uaList.forEach((ua, index) => {
+      if (!ua?.hlsUrl) return
+      const id = index === 0 ? 'ua_stream' : `ua_stream_${index + 1}`
+      const label = ua.sourceName || 'Український дубляж'
+      uaLabels.push(label.toLowerCase())
+      if (ua.provider) uaLabels.push(String(ua.provider).toLowerCase())
+
+      // UA-пошук може повернути вже підписаний /api/hls URL — тоді
+      // використовуємо його безпосередньо.
+      if (isSignedRelayUrl(ua.hlsUrl)) {
         sources.push({
-          id: 'ua_stream',
-          label: ua.sourceName || 'Український дубляж',
+          id,
+          label,
           hlsUrl: ua.hlsUrl,
           quality: ua.qualityBadge || ua.quality || '',
           audioTracks: [ua.language || 'Українська'],
           provider: ua.sourceName || 'UA',
         })
       } else {
-        // Fallback: якщо з якоїсь причини URL не підписаний — пробуємо підписати
+        // Fallback: якщо з якоїсь причини URL не підписаний — підписуємо.
         const src = buildClientSource({
-          id: 'ua_stream',
-          label: ua.sourceName || 'Український дубляж',
+          id,
+          label,
           upstreamUrl: ua.hlsUrl,
           quality: ua.qualityBadge || ua.quality || '',
           audioTracks: [ua.language || 'Українська'],
@@ -2015,16 +2060,15 @@ app.get('/api/stream/resolve', async (req, res) => {
         }, reqOrigin)
         if (src) sources.push(src)
       }
-    }
+    })
 
     // Core часто повертає той самий CDN, який уже знайшов UA-пошук
     // (напр. Ashdi через UASerials). Це не альтернативне джерело, а
     // дублікат у меню — відкидаємо його, якщо назва провайдера вже є
-    // в UA-джерелі.
-    const uaLabel = String(ua?.sourceName || '').toLowerCase()
+    // серед UA-джерел.
     for (const src of coreSources) {
       const provider = String(src.provider || '').toLowerCase()
-      if (uaLabel && provider && uaLabel.includes(provider)) continue
+      if (provider && uaLabels.some(label => label.includes(provider))) continue
       const clientSrc = buildClientSource(src, reqOrigin)
       if (clientSrc) sources.push(clientSrc)
     }
@@ -2172,6 +2216,7 @@ app.get('/api/hls', async (req, res) => {
   res.set('Cross-Origin-Resource-Policy', 'cross-origin')
 
   const looksLikeManifest = /\.m3u8$/i.test(upstreamParsed.pathname)
+  const isProgressiveTarget = /\.mp4$/i.test(upstreamParsed.pathname)
   const requestHeaders = {
     'Accept': 'application/vnd.apple.mpegurl, application/x-mpegURL, video/mp2t, */*',
   }
@@ -2186,7 +2231,9 @@ app.get('/api/hls', async (req, res) => {
       headers: requestHeaders,
       referer,
       timeout: 15000,
-      maxBytes: looksLikeManifest ? MAX_HLS_PLAYLIST_BYTES : MAX_HLS_SEGMENT_BYTES,
+      maxBytes: looksLikeManifest
+        ? MAX_HLS_PLAYLIST_BYTES
+        : (isProgressiveTarget ? MAX_PROGRESSIVE_BYTES : MAX_HLS_SEGMENT_BYTES),
       method: req.method === 'HEAD' ? 'HEAD' : 'GET',
       signal: controller.signal,
     })
@@ -2238,7 +2285,12 @@ app.get('/api/hls', async (req, res) => {
 
     // Копіюємо лише потрібні для HLS.js заголовки. Upstream CORS не
     // пересилаємо — локальний Express-CORS виставляє правильний origin.
-    const passthroughHeaders = ['cache-control', 'etag', 'last-modified']
+    // content-range/accept-ranges потрібні прогресивному MP4 для seek:
+    // без них браузер не знає розмір файлу й не може перемотати.
+    const passthroughHeaders = [
+      'cache-control', 'etag', 'last-modified',
+      'content-range', 'accept-ranges', 'content-length',
+    ]
     for (const name of passthroughHeaders) {
       const value = upstreamRes.headers.get(name)
       if (value) res.set(name, value)

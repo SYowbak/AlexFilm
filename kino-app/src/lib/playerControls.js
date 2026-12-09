@@ -156,6 +156,9 @@ export function normalizeResolvedSources(payload) {
     hlsUrl: s.hlsUrl,
     quality: typeof s.quality === 'string' ? s.quality : '',
     audioTracks: Array.isArray(s.audioTracks) ? s.audioTracks : [],
+    // HLS грає через hls.js, MP4 — нативним <video src>. Обидва йдуть
+    // через підписаний /api/hls, тому перевірка URL вище однакова.
+    type: s.type === 'mp4' ? 'mp4' : 'hls',
   }))
 }
 
