@@ -1414,6 +1414,8 @@ const loadSources = async () => {
   if (props.year) url.searchParams.set('year', String(props.year))
   if (props.season) url.searchParams.set('season', String(props.season))
   if (props.episode) url.searchParams.set('episode', String(props.episode))
+  // bust=1 — ігноруємо серверний кеш при кожному новому завантаженні фільму
+  url.searchParams.set('bust', '1')
 
   try {
     const res = await fetch(url.href, { signal: resolveController.signal })
