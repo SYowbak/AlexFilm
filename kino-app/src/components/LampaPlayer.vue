@@ -814,18 +814,15 @@ const RESOLVE_MAX_RETRIES = 2
 // Захист від запізнілої помилки <video>, яку викликав наш власний teardown.
 const TEARDOWN_ERROR_GRACE_MS = 500
 
-// HLS-потоки proxy віддає ЛИШЕ з цих доменів (серверний ALLOWED_EMBED_HOSTS).
-// Клієнтський список НЕ ширший за серверний. Хост uafilms-core приходить
-// ТІЛЬКИ з build-змінної — відповідь/resolve не може розширити allow-list.
-const CORE_HOST = (import.meta.env.VITE_UAFILMS_CORE_HOST || '').trim().toLowerCase()
-const ALLOWED_HLS_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro', ...(CORE_HOST ? [CORE_HOST] : [])]
-// HLS віддається через локальний relay proxy: upstream-сегменти мають
-// CORS, який не дозволяє origin http://localhost:5173. Relay сам
-// перевіряє allow-list; клієнт додатково перевіряє і origin, і
-// закладений upstream URL.
+// HLS-потоки proxy віддає ЛИШЕ з дозволених доменів (серверний
+// ALLOWED_EMBED_HOSTS). Клієнт не дублює цей список: кожен /api/hls URL
+// підписаний HMAC-ом, і сервер відмовить будь-якому незалежно від того,
+// що написано у вкладеному url=. Перевіряємо лише те, що браузер не піде
+// на cleartext чи з credentials — решту (host allow-list) enforce'ить relay.
 //
-// Важливо: дозволено ТІЛЬКИ relay-URL. Прямий upstream HLS заборонено —
-// інакше браузер пішов би напряму на CDN поза переписуванням маніфеста.
+// Раніше тут був build-список VITE_UAFILMS_CORE_HOST. Через нього всі
+// core-джерела мовчки відкидались у проді: змінна не задана на Render,
+// хоча сервер їх уже повернув і підписав.
 const RELAY_ORIGIN = getApiOrigin()
 const RELAY_PATH = '/api/hls'
 const RESOLVE_PATH = '/api/stream/resolve'
@@ -836,16 +833,26 @@ const RELAY_SIGNATURE_RE = /^[a-f0-9]{64}$/
 
 /**
  * Перевіряє URL перед тим, як віддати його браузеру.
- * https-only, стандартний порт, без credentials, хост із allow-list.
+ * https-only, стандартний порт, без credentials. Host allow-list уже
+ * застосований сервером перед підписом — дублювати його тут не потрібно
+ * (і шкідливо: новий core-хост вимагав би перезбірки фронтенду).
  */
-const isSafeUrl = (url, allowedHosts) => {
+const isSafeUrl = (url) => {
   try {
     const u = new URL(url)
-    if (u.protocol !== 'https:') return false
-    if (u.port) return false
+    if (u.protocol === 'https:') {
+      if (u.port) return false
+    } else if (u.protocol === 'http:') {
+      // Локальна розробка: uafilms-core на http://127.0.0.1:3000.
+      // У проді цей хост недосяжний, бо вкладені URL завжди https.
+      const host = u.hostname.toLowerCase()
+      if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') return false
+    } else {
+      return false
+    }
     // Credentials у URL — небезпечні (Basic-auth) і потрапляють у логи.
     if (u.username || u.password) return false
-    return allowedHosts.some(h => u.hostname === h || u.hostname.endsWith('.' + h))
+    return true
   } catch (e) {
     return false
   }
@@ -867,8 +874,8 @@ const isAllowedHlsUrl = (url) => {
     if (urlParams.length !== 1) return false
     const signature = parsed.searchParams.get('sig')
     if (!signature || !RELAY_SIGNATURE_RE.test(signature)) return false
-    // Вкладений upstream URL — з allow-list і без credentials.
-    return isSafeUrl(urlParams[0], ALLOWED_HLS_HOSTS)
+    // Вкладений upstream URL — https без credentials; host перевіряє relay.
+    return isSafeUrl(urlParams[0])
   } catch (e) {
     return false
   }

@@ -11,9 +11,7 @@ services:
       - key: TMDB_API_KEY
         value: 0aae6e08fea10578e99f3da447ac2fcb
       - key: UAFILMS_CORE_ORIGIN
-        sync: false
-      - key: VITE_UAFILMS_CORE_HOST
-        sync: false
+        value: https://uafilms-core.onrender.com
 
   - type: web
     name: uafilms-core

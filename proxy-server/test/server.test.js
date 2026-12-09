@@ -789,14 +789,25 @@ test('GET /api/stream/resolve віддає підписані core-джерел�
         quality: '1080p', audioTracks: ['Українська (Офіційний дубляж)'] },
       { id: 'c2', url: 'https://evil.example/v/stream.m3u8', provider: { name: 'Evil' },
         quality: '720p', audioTracks: [] },
+      { id: 'c3', url: 'https://core.example/dead.m3u8', provider: { name: 'Dead' },
+        quality: 'Auto', audioTracks: [] },
     ] }
     // server.js використовує node-fetch (не global fetch) — підміняємо
     // модуль через require.cache, поки server.js ще не завантажено.
     const nfPath = require.resolve('node-fetch', { paths: [path.dirname(${JSON.stringify(serverPath)})] })
     const realFetch = require(nfPath)
     const mockFetch = async (input, init) => {
-      if (String(input).indexOf('/v1/movies/603') !== -1) {
+      const target = String(input)
+      if (target.indexOf('/v1/movies/603') !== -1) {
         return { ok: true, json: async () => payload }
+      }
+      // /resolve тепер перевіряє, що core-джерело реально віддає HLS.
+      if (target === 'https://core.example/v/stream.m3u8') {
+        return { ok: true, status: 200, text: async () => '#EXTM3U\\n#EXT-X-VERSION:3\\n' }
+      }
+      // Мертве джерело: core master віддає 502 — /resolve має його відсіяти.
+      if (target === 'https://core.example/dead.m3u8') {
+        return { ok: false, status: 502, text: async () => 'upstream error' }
       }
       return realFetch(input, init)
     }

@@ -25,7 +25,9 @@ function coreApiUrl(origin, tmdbId, type, season, episode, meta = {}) {
   if (orig) params.set('orig', orig)
   if (Number.isFinite(year) && year > 0) params.set('year', String(year))
   // Обмежуємо повільні провайдери на боці core, щоб плеєр не чекав хвилинами.
-  params.set('timeout', '15000')
+  // 8 с — компроміс: ashdi/tortuga/hdvb встигають, а fallback-провайдери,
+  // які висять до таймауту, не затримують старт відтворення.
+  params.set('timeout', '8000')
   if (type === 'series') {
     const s = Number(season) > 0 ? Number(season) : 1
     const e = Number(episode) > 0 ? Number(episode) : 1

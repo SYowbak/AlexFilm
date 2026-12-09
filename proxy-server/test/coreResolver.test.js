@@ -15,12 +15,12 @@ test('coreApiUrl будує OMSS-шляхи для фільму та серіа�
   const movie = new URL(coreApiUrl('https://core.example', '603', 'movie'))
   assert.equal(movie.pathname, '/v1/movies/603')
   assert.equal(movie.searchParams.get('platform'), 'web')
-  assert.equal(movie.searchParams.get('timeout'), '15000')
+  assert.equal(movie.searchParams.get('timeout'), '8000')
 
   const tv = new URL(coreApiUrl('https://core.example', '603', 'series', 2, 5))
   assert.equal(tv.pathname, '/v1/tv/603/seasons/2/episodes/5')
   assert.equal(tv.searchParams.get('platform'), 'web')
-  assert.equal(tv.searchParams.get('timeout'), '15000')
+  assert.equal(tv.searchParams.get('timeout'), '8000')
 
   assert.equal(coreApiUrl('https://core.example', 'not-a-number', 'movie'), null)
 })

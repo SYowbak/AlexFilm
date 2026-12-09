@@ -84,19 +84,21 @@ git push -u origin main
      - **Name**: `uafilms-core`
      - **Region**: `Frankfurt (EU Central)`
      - **Runtime**: `Node`
-     - **Build Command**: `cd uafilms-core && npm install && npm run build`
+     - **Build Command**: `cd uafilms-core && npm install --include=dev && npx tsc`
      - **Start Command**: `cd uafilms-core && npm start`
      - **Instance Type**: `Free`
      - **Health Check Path**: `/api`
      - **Environment Variables**:
        - `TMDB_TOKEN` — *ваш особистий TMDB Read Access Token (v4)*; `sync: false` — вводити лише в дашборді Render, не комітити.
+       - `GUEST_PARSER_RATE_LIMIT` = `120`
+       - `AUTOBAN_ENABLED` = `false`
+       - `NODE_VERSION` = `22`
 
 2. **Скопіюйте URL створеного сервісу `uafilms-core`** (наприклад, `https://uafilms-core.onrender.com`).
 
-3. **Оновіть сервіс `alexfilm`** — додайте дві змінні оточення (Environment Variables) у налаштуваннях сервісу `alexfilm` на Render:
-   - `UAFILMS_CORE_ORIGIN` = повний origin, напр. `https://uafilms-core.onrender.com`
-   - `VITE_UAFILMS_CORE_HOST` = лише хостнейм, напр. `uafilms-core.onrender.com`
-   - Обидві з `sync: false` — задаються лише в дашборді.
+3. **Сервіс `alexfilm` уже знає адресу core.** У `render.yaml` задано `UAFILMS_CORE_ORIGIN=https://uafilms-core.onrender.com`, а якщо змінна відсутня — проксі сам бере цю адресу на Render (`RENDER=true`). Окремо нічого вводити не треба.
+   Якщо ви перейменували core-сервіс, задайте `UAFILMS_CORE_ORIGIN` у дашборді `alexfilm`.
+   `VITE_UAFILMS_CORE_HOST` більше не потрібен: клієнт не тримає власний allow-list хостів, а довіряє підпису relay.
 
 4. **Розгорніть (redeploy) `alexfilm`** — натисніть **Manual Deploy** → **Deploy latest commit**.
 

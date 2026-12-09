@@ -137,9 +137,32 @@ const MAX_HLS_CANDIDATES = 50
 // Сторінки фільмів живуть на інших доменах — вони мають власний allow-list нижче.
 // Хост uafilms-core додаємо лише з серверного оточення — клієнт не може
 // підмінити його query-параметром і змусити relay ходити на довільний хост.
-const CORE_ORIGIN = process.env.UAFILMS_CORE_ORIGIN ? parseCoreOrigin(process.env.UAFILMS_CORE_ORIGIN) : null
+//
+// На Render core-сервіс живе за фіксованою адресою в межах того самого
+// blueprint. Якщо UAFILMS_CORE_ORIGIN не заданий у дашборді, беремо її
+// автоматично — інакше /resolve мовчки працював би без core-джерел.
+const DEFAULT_RENDER_CORE_ORIGIN = process.env.RENDER === 'true'
+  ? 'https://uafilms-core.onrender.com'
+  : ''
+const CORE_ORIGIN = parseCoreOrigin(process.env.UAFILMS_CORE_ORIGIN || DEFAULT_RENDER_CORE_ORIGIN)
 const CORE_HOST = CORE_ORIGIN ? new URL(CORE_ORIGIN).hostname : null
-const ALLOWED_EMBED_HOSTS = ['ashdi.vip', 'zetvideo.net', 'hdvbua.pro', ...(CORE_HOST ? [CORE_HOST] : [])]
+// Хости, з яких дозволено віддавати HLS через relay. Це playback-хости
+// провайдерів uafilms-core (ashdi, zetvideo, hdvb, tortuga, bunny, fenix,
+// uakino.ax, ufdub, bamboo, moonanime). Сторінки каталогів сюди не входять —
+// для них окремий allow-list у скраперах.
+const ALLOWED_EMBED_HOSTS = [
+  'ashdi.vip',
+  'zetvideo.net',
+  'hdvbua.pro',
+  'tortuga.tw',
+  'b-cdn.net',
+  'moonanime.art',
+  'fenixplay.xyz',
+  'uakino.ax',
+  'ufdub.com',
+  'bambooua.com',
+  ...(CORE_HOST ? [CORE_HOST] : []),
+]
 
 // CORS: дозволяємо лише локальний дев-сервер фронтенду.
 //
@@ -1834,6 +1857,63 @@ app.get('/api/stream/ua', async (req, res) => {
 // UAFILMS_CORE_ORIGIN). Клієнт ніколи не отримує сирий upstream-URL —
 // усі джерела підписані через локальний HLS-relay.
 // ───────────────────────────────────────────────
+
+/**
+ * Перевіряє, що core-джерело реально віддає HLS-маніфест.
+ * uafilms-core інколи повертає посилання на CDN, які вже віддають 404
+ * (протухлий HDVB) — без перевірки таке джерело потрапляє в меню плеєра
+ * і не грає. Перевірка паралельна, тож додає ~1-2 с, а не по секунді
+ * на кожне джерело.
+ */
+async function isPlayableCoreSource(src, signal) {
+  try {
+    const res = await httpGet(src.upstreamUrl, {
+      allowedHosts: ALLOWED_EMBED_HOSTS,
+      timeout: 8000,
+      maxBytes: 256 * 1024,
+      signal,
+    })
+    if (!res.ok) {
+      await res.text().catch(() => '')
+      return false
+    }
+    const body = await res.text()
+    return /^\uFEFF?#EXTM3U/.test(body.trimStart())
+  } catch (_) {
+    return false
+  }
+}
+
+/**
+ * Забирає джерела з uafilms-core і лишає ті, що справді віддають HLS.
+ * Окремий AbortController, щоб повільний core не тримав запит довше 25 с.
+ */
+async function fetchCoreSources(api, signal) {
+  const coreController = new AbortController()
+  const coreTimeout = setTimeout(() => coreController.abort(), 25000)
+  const onAbort = () => coreController.abort()
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    const response = await fetch(api, { signal: coreController.signal, headers: { Accept: 'application/json' } })
+    if (!response.ok) return []
+    const payload = await response.json()
+    const candidates = normalizeCoreSources(payload, CORE_ORIGIN)
+    if (!candidates.length) return []
+    const checked = await Promise.all(
+      candidates.map(async (src) => ((await isPlayableCoreSource(src, coreController.signal)) ? src : null))
+    )
+    return checked.filter(Boolean)
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      console.warn('[Resolve] uafilms-core недоступний:', sanitizeLog(err?.message || err))
+    }
+    return []
+  } finally {
+    clearTimeout(coreTimeout)
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
 app.get('/api/stream/resolve', async (req, res) => {
   const tmdbId = typeof req.query.tmdbId === 'string' ? req.query.tmdbId.trim() : ''
   if (!/^\d+$/.test(tmdbId)) return res.status(400).json({ error: 'Потрібно вказати коректний tmdbId' })
@@ -1894,59 +1974,59 @@ app.get('/api/stream/resolve', async (req, res) => {
   })
 
   try {
-    if (title || orig) {
-      try {
-        // Передаємо рік тільки якщо він валідний (> 0), інакше identity gate ламається
-        const ua = await runUaSearch({ title, orig, year: (year && year > 0) ? year : undefined, type, signal: controller.signal, origin: reqOrigin })
-        if (ua?.hlsUrl) {
-          // UA-пошук повертає вже підписаний /api/hls URL — використовуємо його безпосередньо
-          const isSigned = isSignedRelayUrl(ua.hlsUrl)
-          if (isSigned) {
-            sources.push({
-              id: 'ua_stream',
-              label: ua.sourceName || 'Український дубляж',
-              hlsUrl: ua.hlsUrl,
-              quality: ua.qualityBadge || ua.quality || '',
-              audioTracks: [ua.language || 'Українська'],
-              provider: ua.sourceName || 'UA',
-            })
-          } else {
-            // Fallback: якщо з якоїсь причини URL не підписаний — пробуємо підписати
-            const src = buildClientSource({
-              id: 'ua_stream',
-              label: ua.sourceName || 'Український дубляж',
-              upstreamUrl: ua.hlsUrl,
-              quality: ua.qualityBadge || ua.quality || '',
-              audioTracks: [ua.language || 'Українська'],
-              provider: ua.sourceName || 'UA',
-            }, reqOrigin)
-            if (src) sources.push(src)
-          }
-        }
-      } catch (err) {
-        if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
+    // UA-пошук і core незалежні — запускаємо паралельно. Раніше вони йшли
+    // послідовно, і плеєр чекав суму двох пошуків (до ~25-30 с).
+    const uaPromise = (title || orig)
+      ? runUaSearch({ title, orig, year: (year && year > 0) ? year : undefined, type, signal: controller.signal, origin: reqOrigin })
+        .catch((err) => {
+          if (err?.name !== 'AbortError') console.warn('[Resolve] UA search failed:', sanitizeLog(err?.message || err))
+          return null
+        })
+      : Promise.resolve(null)
+
+    const corePromise = (CORE_ORIGIN && !controller.signal.aborted)
+      ? fetchCoreSources(coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode, { title, orig, year }), controller.signal)
+      : Promise.resolve([])
+
+    const [ua, coreSources] = await Promise.all([uaPromise, corePromise])
+    if (controller.signal.aborted) return
+
+    if (ua?.hlsUrl) {
+      // UA-пошук повертає вже підписаний /api/hls URL — використовуємо його безпосередньо
+      const isSigned = isSignedRelayUrl(ua.hlsUrl)
+      if (isSigned) {
+        sources.push({
+          id: 'ua_stream',
+          label: ua.sourceName || 'Український дубляж',
+          hlsUrl: ua.hlsUrl,
+          quality: ua.qualityBadge || ua.quality || '',
+          audioTracks: [ua.language || 'Українська'],
+          provider: ua.sourceName || 'UA',
+        })
+      } else {
+        // Fallback: якщо з якоїсь причини URL не підписаний — пробуємо підписати
+        const src = buildClientSource({
+          id: 'ua_stream',
+          label: ua.sourceName || 'Український дубляж',
+          upstreamUrl: ua.hlsUrl,
+          quality: ua.qualityBadge || ua.quality || '',
+          audioTracks: [ua.language || 'Українська'],
+          provider: ua.sourceName || 'UA',
+        }, reqOrigin)
+        if (src) sources.push(src)
       }
     }
 
-    if (CORE_ORIGIN && !controller.signal.aborted) {
-      const api = coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode, { title, orig, year })
-      const coreController = new AbortController()
-      const coreTimeout = setTimeout(() => coreController.abort(), 25000)
-      controller.signal.addEventListener('abort', () => coreController.abort(), { once: true })
-      try {
-        const response = await fetch(api, { signal: coreController.signal, headers: { Accept: 'application/json' } })
-        if (response.ok) {
-          const payload = await response.json()
-          for (const src of normalizeCoreSources(payload, CORE_ORIGIN)) {
-            const clientSrc = buildClientSource(src, reqOrigin)
-            if (clientSrc) sources.push(clientSrc)
-          }
-        }
-      } catch (err) {
-        console.warn('[Resolve] uafilms-core недоступний:', sanitizeLog(err?.message || err))
-      } finally {
-        clearTimeout(coreTimeout)
-      }
+    // Core часто повертає той самий CDN, який уже знайшов UA-пошук
+    // (напр. Ashdi через UASerials). Це не альтернативне джерело, а
+    // дублікат у меню — відкидаємо його, якщо назва провайдера вже є
+    // в UA-джерелі.
+    const uaLabel = String(ua?.sourceName || '').toLowerCase()
+    for (const src of coreSources) {
+      const provider = String(src.provider || '').toLowerCase()
+      if (uaLabel && provider && uaLabel.includes(provider)) continue
+      const clientSrc = buildClientSource(src, reqOrigin)
+      if (clientSrc) sources.push(clientSrc)
     }
 
     const data = { success: sources.length > 0, sources }
