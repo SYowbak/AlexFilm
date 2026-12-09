@@ -1,4 +1,4 @@
-const MAX_CORE_SOURCES = 6
+const MAX_CORE_SOURCES = 8
 
 function parseCoreOrigin(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return null
@@ -11,16 +11,27 @@ function parseCoreOrigin(raw) {
   } catch (_) { return null }
 }
 
-function coreApiUrl(origin, tmdbId, type, season, episode) {
+function coreApiUrl(origin, tmdbId, type, season, episode, meta = {}) {
   const id = String(tmdbId ?? '')
   if (!/^\d+$/.test(id)) return null
   const base = origin.replace(/\/+$/, '')
+  const params = new URLSearchParams({ platform: 'web' })
+  const title = typeof meta.title === 'string' ? meta.title.trim() : ''
+  const orig = typeof meta.orig === 'string' ? meta.orig.trim() : ''
+  const year = Number(meta.year)
+  // Назва/рік потрібні, коли в uafilms-core не заданий TMDB_TOKEN:
+  // без них core не знає, що шукати, і повертає порожній список.
+  if (title) params.set('title', title)
+  if (orig) params.set('orig', orig)
+  if (Number.isFinite(year) && year > 0) params.set('year', String(year))
+  // Обмежуємо повільні провайдери на боці core, щоб плеєр не чекав хвилинами.
+  params.set('timeout', '15000')
   if (type === 'series') {
     const s = Number(season) > 0 ? Number(season) : 1
     const e = Number(episode) > 0 ? Number(episode) : 1
-    return `${base}/v1/tv/${id}/seasons/${s}/episodes/${e}?platform=web`
+    return `${base}/v1/tv/${id}/seasons/${s}/episodes/${e}?${params.toString()}`
   }
-  return `${base}/v1/movies/${id}?platform=web`
+  return `${base}/v1/movies/${id}?${params.toString()}`
 }
 
 function normalizeCoreSources(payload, coreOrigin) {

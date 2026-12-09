@@ -338,11 +338,19 @@ function hostAllowed(hostname, allowedHosts) {
  * лише HTTPS (без cleartext) і лише стандартний порт.
  * Нестандартний порт на дозволеному домені — це потенційно
  * адміністративний сервіс, а не плеєр → відхиляємо.
+ *
+ * Виняток — loopback у локальній розробці: там uafilms-core піднімається
+ * на http://127.0.0.1:3000. Хост усе одно має бути в allow-list (він
+ * додається лише із серверного UAFILMS_CORE_ORIGIN), тож у продакшені
+ * цей виняток недосяжний.
  */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 function safeTransport(parsed) {
-  if (parsed.protocol !== 'https:') return false
-  if (parsed.port) return false
-  return true
+  if (parsed.protocol === 'https:') return !parsed.port
+  if (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(String(parsed.hostname).toLowerCase())) {
+    return true
+  }
+  return false
 }
 
 /**
@@ -1680,7 +1688,6 @@ async function searchEneyida(title, origTitle, year, mediaType) {
 // Спільний паралельний пошук для /api/stream/ua та /api/stream/resolve.
 // Усі вкладені httpGet() підхоплюють signal та origin із контексту.
 async function runUaSearch({ title, orig, year, type, signal, origin }) {
-  console.log('[runUaSearch DEBUG] Called with:', { title, orig, year, type })
   return requestContext.run({ signal, origin }, async () => {
     // УНІВЕРСАЛЬНИЙ ПОШУК: усі джерела ПАРАЛЕЛЬНО, потім обираємо
     // найкращий реліз за якістю (pickBestStreamResult). Раніше був
@@ -1889,14 +1896,11 @@ app.get('/api/stream/resolve', async (req, res) => {
   try {
     if (title || orig) {
       try {
-        console.log('[Resolve DEBUG] Calling runUaSearch with:', { title, orig, year: (year && year > 0) ? year : undefined, type })
         // Передаємо рік тільки якщо він валідний (> 0), інакше identity gate ламається
         const ua = await runUaSearch({ title, orig, year: (year && year > 0) ? year : undefined, type, signal: controller.signal, origin: reqOrigin })
-        console.log('[Resolve DEBUG] UA result:', ua ? { success: ua.success, hlsUrl: ua.hlsUrl ? 'present' : 'missing', sourceName: ua.sourceName } : 'null')
         if (ua?.hlsUrl) {
           // UA-пошук повертає вже підписаний /api/hls URL — використовуємо його безпосередньо
           const isSigned = isSignedRelayUrl(ua.hlsUrl)
-          console.log('[Resolve DEBUG] isSignedRelayUrl:', isSigned, 'for URL:', ua.hlsUrl?.substring(0, 80))
           if (isSigned) {
             sources.push({
               id: 'ua_stream',
@@ -1925,9 +1929,9 @@ app.get('/api/stream/resolve', async (req, res) => {
     }
 
     if (CORE_ORIGIN && !controller.signal.aborted) {
-      const api = coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode)
+      const api = coreApiUrl(CORE_ORIGIN, tmdbId, type, season, episode, { title, orig, year })
       const coreController = new AbortController()
-      const coreTimeout = setTimeout(() => coreController.abort(), 20000)
+      const coreTimeout = setTimeout(() => coreController.abort(), 25000)
       controller.signal.addEventListener('abort', () => coreController.abort(), { once: true })
       try {
         const response = await fetch(api, { signal: coreController.signal, headers: { Accept: 'application/json' } })
@@ -2448,6 +2452,7 @@ if (require.main === module) {
     console.log(`\nAlexFilm UA Stream Server працює на http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`)
     console.log('   Парсинг UASerials.fm (Ashdi) + UAFLIX (Zetvideo) + Eneyida.tv (HDVB)')
     console.log('   Строгий identity gate: назва + рік (з перевіркою на сторінці), CAMRip відсікається')
+    console.log(`   uafilms-core: ${CORE_ORIGIN || 'не налаштовано (UAFILMS_CORE_ORIGIN)'}`)
     console.log(`   Слухає на ${HOST}:${PORT}\n`)
   })
 
