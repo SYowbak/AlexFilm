@@ -791,9 +791,6 @@ const touchStreamActivity = () => {
 // після перемикання джерела/фільму, ігнорується. Без цього старий
 // UA-запит міг перебити вже обране користувачем джерело.
 let loadGeneration = 0
-// «Покоління» ідентичності фільму: змінюється лише разом з фільмом.
-// Відповідь UA-пошуку прив'язана до нього, а не до вибору джерела.
-let identityGeneration = 0
 
 // Жорсткі ліміти — щоб плеєр НІКОЛИ не крутився вічно
 const MAX_HLS_RETRIES = 2
@@ -1446,6 +1443,9 @@ const loadSources = async () => {
       const data = await res.json()
       if (generation !== loadGeneration) return
       sourceList.value = normalizeResolvedSources(data)
+      // Статус для панелі: пошук завершено; lastUaData = чи знайшли джерело.
+      uaChecked.value = true
+      lastUaData.value = sourceList.value.length ? { success: true } : null
       if (!sourceList.value.length) {
         isBuffering.value = false
         noSourceMessage.value = 'Для цього фільму немає джерела без реклами'
@@ -1461,6 +1461,8 @@ const loadSources = async () => {
   } catch (err) {
     if (generation !== loadGeneration || err?.name === 'AbortError') return
     isBuffering.value = false
+    uaChecked.value = true
+    lastUaData.value = null
     noSourceMessage.value = 'Не вдалося отримати список джерел'
   }
 }
@@ -1499,8 +1501,7 @@ const retryUaSearch = async () => {
   uaChecked.value = false
   lastUaData.value = null
   loaderText.value = 'Повторний пошук українського дубляжу...'
-  await checkUaStream(true)
-  loadSources()
+  await loadSources()
 }
 
 const startPlayback = () => {
@@ -1842,94 +1843,6 @@ const toggleFullscreen = () => {
   }
 }
 
-// ── Перевірка наявності українського потоку ─────────────────────
-// Один запит на фільм: якщо він уже виконується, новий виклик чекає
-// на той самий запит (не починаємо пошук двічі).
-// `identityGeneration` відстежує ЗМІНУ ФІЛЬМУ, а `loadGeneration` —
-// ЗМІНУ ДЖЕРЕЛА. Тому відповідь UA-пошуку зберігається для поточного
-// фільму (навіть якщо користувач перемкнув джерело), але ніколи не
-// підміняється результатом для іншого фільму.
-const checkUaStream = async (forceRetry = false) => {
-  // Явний повтор має право скасувати попередній in-flight запит і створити
-  // новий. Старий запит не скине новий результат: requestId відсікає його.
-  if (forceRetry) {
-    if (uaController) {
-      try { uaController.abort() } catch (e) {}
-    }
-    uaController = null
-    uaPromise = null
-  }
-  if (uaPromise) return uaPromise
-
-  const identity = identityGeneration
-  const requestId = ++uaRequestId
-  const controller = new AbortController()
-  uaController = controller
-  const signal = controller.signal
-  let timeoutId = null
-  const isCurrentRequest = () => identity === identityGeneration && requestId === uaRequestId
-
-  uaPromise = (async () => {
-    try {
-      const qTitle = encodeURIComponent(props.title || '')
-      const qOrig  = encodeURIComponent(props.originalTitle || '')
-      const qYear  = encodeURIComponent(props.year || '')
-      const qType  = encodeURIComponent(props.type || 'movie')
-      const apiUrl = `${RELAY_ORIGIN}/api/stream/ua?title=${qTitle}&orig=${qOrig}&year=${qYear}&type=${qType}`
-
-      const res = await fetch(apiUrl, { signal })
-      if (!res.ok) {
-        console.warn('[Player] UA proxy недоступний:', res.status)
-        if (isCurrentRequest()) lastUaData.value = null
-        return
-      }
-      const data = await res.json()
-      // Відповідь для вже зміненого фільму або застарілий retry — ігноруємо
-      if (!isCurrentRequest()) return
-
-      if (data.success) {
-        lastUaData.value = data
-        selectedAudio.value = data.language || 'Українська (Дубляж)'
-        // Фоновий пошук не має права змінювати інфо-панель активного
-        // глобального embed. Бейдж релізу ставимо лише для активного UA.
-        const activeUaSource = currentSource.value === 'ua_stream'
-        if (activeUaSource) {
-          releaseQuality.value = data.qualityBadge || data.quality || ''
-        }
-      } else {
-        lastUaData.value = null
-        const activeUaSource = currentSource.value === 'ua_stream'
-        if (activeUaSource) releaseQuality.value = ''
-      }
-    } catch (err) {
-      if (err?.name === 'AbortError') {
-        // Таймаут або скасування — не вважаємо це «знайдено»
-        if (isCurrentRequest()) lastUaData.value = null
-        return
-      }
-      console.warn('[Player] Не вдалося завантажити UA-джерела:', sanitizeLog(err?.message || err))
-      if (isCurrentRequest()) lastUaData.value = null
-    } finally {
-      if (timeoutId) clearTimeout(timeoutId)
-      if (isCurrentRequest()) uaChecked.value = true
-      // Очищаємо слот лише якщо це все ще ЦЕЙ запит — інакше ми б
-      // зняли новий in-flight запит, який стартував після скасування.
-      if (requestId === uaRequestId) {
-        uaPromise = null
-        uaController = null
-      }
-    }
-  })()
-
-  // Жорсткий таймаут самого пошуку: proxy не має лишати плеєр у спінері
-  // назавжди, якщо upstream-джерела не відповідають.
-  timeoutId = setTimeout(() => {
-    try { controller.abort() } catch (e) {}
-  }, UA_REQUEST_TIMEOUT_MS)
-
-  return uaPromise
-}
-
 // ── Lifecycle ───────────────────────────────────────────────────
 // Реагуємо на ЗАВЕРШЕННУ зміну ідентичності фільму (tmdbId, назва, рік, тип).
 // Раніше watch слідкував лише за tmdbId — зміна назви/року залишала
@@ -1939,18 +1852,10 @@ watch(
   async () => {
     // Нове покоління — попередні async-операції більше не актуальні
     loadGeneration++
-    // Нова ідентичності фільму: відповідь попереднього UA-пошуку більше
-    // не дійсна, а сам запит скасовуємо.
-    identityGeneration++
-    if (uaController) {
-      try { uaController.abort() } catch (e) {}
-      uaController = null
-    }
     if (resolveController) {
       try { resolveController.abort() } catch (e) {}
       resolveController = null
     }
-    uaPromise = null
     sourceList.value = []
     noSourceMessage.value = ''
     currentSource.value = ''
@@ -2017,16 +1922,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   loadGeneration++
-  identityGeneration++
-  if (uaController) {
-    try { uaController.abort() } catch (e) {}
-    uaController = null
-  }
   if (resolveController) {
     try { resolveController.abort() } catch (e) {}
     resolveController = null
   }
-  uaPromise = null
   clearTimeout(hideTimer)
   clearTimeout(osdTimer)
   clearTimeout(touchFeedbackTimer)
