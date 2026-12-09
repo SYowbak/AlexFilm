@@ -2230,7 +2230,11 @@ app.get('/api/hls', async (req, res) => {
       allowedHosts: ALLOWED_EMBED_HOSTS,
       headers: requestHeaders,
       referer,
-      timeout: 15000,
+      // Core для прогресивного MP4 сам тягне файл із повільного CDN: на
+      // холодному Render перша відповідь може прийти пізніше за 15 с.
+      // HLS-сегменти лишаємо з коротшим таймаутом, щоб збій швидко
+      // перемикав джерело, а не тримав глядача перед спінером.
+      timeout: isProgressiveTarget ? 25000 : 15000,
       maxBytes: looksLikeManifest
         ? MAX_HLS_PLAYLIST_BYTES
         : (isProgressiveTarget ? MAX_PROGRESSIVE_BYTES : MAX_HLS_SEGMENT_BYTES),
